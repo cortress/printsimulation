@@ -16,13 +16,22 @@ Ziel: Eine Software, die G-Code von **Bambu Lab A1, X1C, H2D und X2D** einliest 
 
 ## 1. Empfohlene Plattform
 
-**Web-App (TypeScript + Vite + Three.js)**, läuft komplett lokal im Browser.
+**Web-App (TypeScript + Vite + Three.js)**, läuft komplett lokal im Browser und wird über **GitHub Pages** veröffentlicht (Entscheidung Fabian, 2026-11-30).
 
 Warum:
 - Läuft auf Mac (Zuhause) und Windows (Arbeit) ohne Installation, später als PWA oder mit Tauri als Desktop-App verpackbar.
 - Three.js/WebGL schafft Millionen Liniensegmente, wenn man mit Instancing und Layer-Batches arbeitet.
 - Passt zum bestehenden Web-Projekt `cortress/filamentbestand`: Filamentfarben und -namen können später aus dem Bestand übernommen werden.
 - Kein Upload nötig, Dateien bleiben auf dem Rechner (File-API, Drag & Drop).
+
+### Deployment über GitHub Pages
+- Rein statische Seite: kein Server, alle Dateien werden im Browser verarbeitet. Das passt zu Pages.
+- GitHub-Actions-Workflow `.github/workflows/deploy.yml`: bei Push auf `main` `npm ci` → `npm test` → `vite build` → `actions/upload-pages-artifact` → `actions/deploy-pages`.
+- In `vite.config.ts` `base: '/printsimulation/'` setzen, sonst fehlen auf Pages die Assets.
+- Pages-Quelle in den Repo-Einstellungen auf „GitHub Actions“ stellen (einmalig, macht Fabian).
+- URL: `https://cortress.github.io/printsimulation/`
+- Grenzen: Seite max. 1 GB, Dateien < 100 MB → Druckermodelle komprimieren (Draco/Meshopt), Testdateien nicht in die Seite packen.
+- Optional später: PWA (Service Worker), damit die App offline in der Werkstatt läuft.
 
 Alternativen (verworfen fürs MVP): Python + PyVista (schnell prototypisiert, aber schlechter teilbar), Unity/Godot (zu schwer für den Zweck), Swift/Metal (nur Apple).
 
@@ -73,6 +82,33 @@ Ein JSON-Profil je Drucker steuert Bauraum, Kinematik und Darstellung.
 
 Profil-Felder: `buildVolume`, `perNozzleVolume`, `nozzleOffsets`, `kinematics` (`bedslinger` | `corexy`), `maxAccel`, `maxSpeed`, `homePosition`, `purgePosition`, `cutterPosition`, `modelFile` (3D-Modell des Druckers, vereinfacht).
 
+### 2.4 Realistische Druckerdarstellung
+Ziel (Fabian): Drucker so originalgetreu wie möglich zeigen.
+
+- **Modelle:** je Drucker ein glTF/GLB-Modell mit getrennt animierbaren Teilen: Rahmen/Gehäuse, Bett, X-Gantry, Druckkopf, Düse(n), beim H2D/X2D die Düsenmechanik, dazu AMS / AMS lite als Kulisse.
+- **Herkunft der Modelle**, in dieser Reihenfolge:
+  1. Offizielle CAD-/Ersatzteildaten von Bambu, falls frei verfügbar ⚠️ Lizenz prüfen.
+  2. Community-Modelle (Printables, Thingiverse, Sketchfab) mit passender Lizenz (CC-BY o. ä., Quelle in `public/models/CREDITS.md`).
+  3. Eigene Modelle nach Maßen und Fotos, in Blender oder SolidWorks (STEP → glTF), vereinfacht.
+- **Aufbereitung:** in Blender auf ein Web-taugliches Polygonbudget reduzieren (Ziel < 200 k Dreiecke pro Drucker), Teile benennen (`bed`, `gantry_x`, `toolhead`, `nozzle_l`, `nozzle_r`), Pivot in den Düsenspitzen bzw. Bettmitte, mit Draco oder Meshopt komprimieren.
+- **Material und Licht:** PBR-Materialien (Metall, schwarzer Kunststoff, Glas der Tür/Haube beim X1C/H2D/X2D halbtransparent), Environment-Map (HDRI), weiche Schatten, Texturplatte (z. B. Textured PEI) als Bett-Textur.
+- **Bewegung je Kinematik:**
+  - A1: Bett fährt in Y, Gantry in Z, Kopf in X.
+  - X1C/H2D/X2D (CoreXY): Kopf in X/Y, Bett senkt sich in Z.
+  - H2D/X2D: Düsenwechsel sichtbar animiert (aktive Düse senkt sich ab bzw. wird angehoben ⚠️ Mechanik an Videos prüfen).
+  - AMS-Wechsel: Schneidbewegung, Fahrt zum Auswurf, „Poop“ als kleines Objekt.
+- **Kamera-Presets:** Frontansicht wie die Kammerkamera, Draufsicht, Nahaufnahme an der Düse (folgt dem Kopf), freie Orbit-Kamera.
+- **Fallback:** Wenn ein Modell fehlt, einfache Platzhalter-Geometrie aus den Profilmaßen, damit die Simulation immer läuft.
+
+### 2.5 Testdateien
+Fabian liefert Testdateien. Gewünscht je Drucker:
+- ein kleines Einfarb-Teil (z. B. Calibration Cube),
+- ein Mehrfarbdruck mit AMS (mindestens 2 Farbwechsel),
+- beim H2D/X2D ein Druck, der beide Düsen nutzt,
+- optional ein großes Teil (> 50 MB G-Code) für den Leistungstest.
+
+Ablage: kleine Dateien (< 5 MB) in `test/fixtures/<drucker>/`, große nur lokal oder als Release-Asset, nicht in GitHub Pages.
+
 Druckererkennung: aus `printer_model` im Config-Block bzw. `slice_info.config`; Fallback: manuelle Auswahl.
 
 ---
@@ -121,6 +157,7 @@ Datei (.gcode / .gcode.3mf)
 
 ### Phase 0 – Grundlagen (1–2 Abende)
 - Repo-Setup: Vite + TypeScript + Three.js, ESLint, Vitest.
+- GitHub-Actions-Workflow für Pages, damit von Anfang an jede Version online testbar ist.
 - **Testdateien sammeln:** je Drucker ein kleines `.gcode.3mf` (Einfarbig, Mehrfarbig mit AMS, H2D/X2D mit beiden Düsen). Ohne echte Dateien keine sichere Marker-Erkennung.
 
 ### Phase 1 – MVP: statische Vorschau
@@ -144,8 +181,8 @@ Datei (.gcode / .gcode.3mf)
 - Statistik: Filamentverbrauch je Farbe, Spülabfall, Anteil Fahrten/Extrusion.
 - Optional: Anbindung an `filamentbestand` (Ist genug Filament da?).
 
-### Phase 5 – Feinschliff
-- Druckermodelle (vereinfachte 3D-Modelle), Kamera-Presets (Frontansicht wie Kammerkamera).
+### Phase 5 – Realistische Drucker und Feinschliff
+- Detaillierte Druckermodelle laut Abschnitt 2.4 (in Phase 2 zuerst Platzhalter-Geometrie), PBR-Licht, Kamera-Presets.
 - Video-Export der Animation (MediaRecorder / WebCodecs).
 - PWA / Tauri-Desktop-Build.
 
@@ -174,13 +211,19 @@ printsimulation/
 
 ---
 
-## 6. Offene Fragen an Fabian
-1. Web-App im Browser okay, oder lieber reine Desktop-App?
-2. Kannst du je Drucker eine kleine `.gcode.3mf` als Testdatei liefern (A1, X1C, H2D, X2D; mindestens eine mit AMS-Mehrfarbe und eine mit beiden Düsen)?
-3. Soll die Anbindung an den Filamentbestand von Anfang an mitgedacht werden?
-4. Elegoo Gigas gleich im MVP oder später?
+## 6. Entscheidungen und offene Fragen
+Entschieden (2026-11-30):
+- Web-App, Deployment über GitHub Pages.
+- Drucker so realistisch wie möglich darstellen.
+- Fabian liefert Testdateien.
+
+Offen:
+1. Gibt es schon 3D-Modelle der Drucker (eigene CAD-Daten, SolidWorks), oder sollen Community-Modelle gesucht werden?
+2. Soll die Anbindung an den Filamentbestand von Anfang an mitgedacht werden?
+3. Elegoo Gigas gleich im MVP oder später?
 
 ## 7. Risiken
+- **Modell-Lizenzen:** realistische Druckermodelle sind oft nicht frei nutzbar; öffentliche Pages-Seite → nur Modelle mit passender Lizenz.
 - **Undokumentierte Marker:** Bambu ändert G-Code-Sequenzen mit Firmware/Studio-Versionen → Parser tolerant bauen, Unbekanntes ignorieren und loggen.
 - **Zeitgenauigkeit:** Firmware-Details (Input Shaping, Druckvorschub) sind nicht öffentlich → Abgleich gegen `M73`.
 - **H2D/X2D-Offsets:** Werte nur aus echten Dateien sicher ableitbar.
