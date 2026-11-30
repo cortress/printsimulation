@@ -1,14 +1,27 @@
-import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
-import type { PrinterProfile } from '../profiles/types';
-import { partsForNozzle, type HeadModel } from '../sim/headModel';
+import * as THREE from "three";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
+import type { PrinterProfile } from "../profiles/types";
+import {
+  NOZZLE_REGION_R,
+  partsForNozzle,
+  type BottomGrid,
+  type HeadModel,
+} from "../sim/headModel";
 
 const BASE = import.meta.env.BASE_URL;
 
 const mat = {
-  frame: new THREE.MeshStandardMaterial({ color: 0x2b2f36, metalness: 0.4, roughness: 0.6 }),
-  frameLight: new THREE.MeshStandardMaterial({ color: 0xd9dce1, metalness: 0.2, roughness: 0.5 }),
+  frame: new THREE.MeshStandardMaterial({
+    color: 0x2b2f36,
+    metalness: 0.4,
+    roughness: 0.6,
+  }),
+  frameLight: new THREE.MeshStandardMaterial({
+    color: 0xd9dce1,
+    metalness: 0.2,
+    roughness: 0.5,
+  }),
   glass: new THREE.MeshPhysicalMaterial({
     color: 0x9fb4c8,
     metalness: 0,
@@ -18,21 +31,84 @@ const mat = {
     depthWrite: false,
     side: THREE.DoubleSide,
   }),
-  bed: new THREE.MeshStandardMaterial({ color: 0x3a3a3c, metalness: 0.6, roughness: 0.45 }),
-  plate: new THREE.MeshStandardMaterial({ color: 0xb08a3c, metalness: 0.35, roughness: 0.75 }),
-  rod: new THREE.MeshStandardMaterial({ color: 0x15171a, metalness: 0.3, roughness: 0.35 }),
-  rail: new THREE.MeshStandardMaterial({ color: 0x9ea4ab, metalness: 0.8, roughness: 0.3 }),
-  head: new THREE.MeshStandardMaterial({ color: 0x2f3237, metalness: 0.2, roughness: 0.55 }),
-  headLight: new THREE.MeshStandardMaterial({ color: 0xe8e9eb, metalness: 0.1, roughness: 0.5 }),
-  accent: new THREE.MeshStandardMaterial({ color: 0x00ae42, metalness: 0.1, roughness: 0.5 }),
-  heater: new THREE.MeshStandardMaterial({ color: 0xc8ccd2, metalness: 0.85, roughness: 0.3 }),
-  sock: new THREE.MeshStandardMaterial({ color: 0x1b1b1d, metalness: 0, roughness: 0.9 }),
-  nozzle: new THREE.MeshStandardMaterial({ color: 0xc9a227, metalness: 0.9, roughness: 0.25 }),
-  envelope: new THREE.MeshBasicMaterial({ color: 0xff3b30, transparent: true, opacity: 0.18, depthWrite: false }),
-  envelopeEdge: new THREE.LineBasicMaterial({ color: 0xff3b30, transparent: true, opacity: 0.7 }),
+  bed: new THREE.MeshStandardMaterial({
+    color: 0x3a3a3c,
+    metalness: 0.6,
+    roughness: 0.45,
+  }),
+  plate: new THREE.MeshStandardMaterial({
+    color: 0xb08a3c,
+    metalness: 0.35,
+    roughness: 0.75,
+  }),
+  rod: new THREE.MeshStandardMaterial({
+    color: 0x15171a,
+    metalness: 0.3,
+    roughness: 0.35,
+  }),
+  rail: new THREE.MeshStandardMaterial({
+    color: 0x9ea4ab,
+    metalness: 0.8,
+    roughness: 0.3,
+  }),
+  head: new THREE.MeshStandardMaterial({
+    color: 0x2f3237,
+    metalness: 0.2,
+    roughness: 0.55,
+  }),
+  headLight: new THREE.MeshStandardMaterial({
+    color: 0xe8e9eb,
+    metalness: 0.1,
+    roughness: 0.5,
+  }),
+  accent: new THREE.MeshStandardMaterial({
+    color: 0x00ae42,
+    metalness: 0.1,
+    roughness: 0.5,
+  }),
+  heater: new THREE.MeshStandardMaterial({
+    color: 0xc8ccd2,
+    metalness: 0.85,
+    roughness: 0.3,
+  }),
+  sock: new THREE.MeshStandardMaterial({
+    color: 0x1b1b1d,
+    metalness: 0,
+    roughness: 0.9,
+  }),
+  nozzle: new THREE.MeshStandardMaterial({
+    color: 0xc9a227,
+    metalness: 0.9,
+    roughness: 0.25,
+  }),
+  measured: new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    metalness: 0.5,
+    roughness: 0.45,
+    side: THREE.DoubleSide,
+  }),
+  envelope: new THREE.MeshBasicMaterial({
+    color: 0xff3b30,
+    transparent: true,
+    opacity: 0.18,
+    depthWrite: false,
+  }),
+  envelopeEdge: new THREE.LineBasicMaterial({
+    color: 0xff3b30,
+    transparent: true,
+    opacity: 0.7,
+  }),
 };
 
-function box(w: number, d: number, h: number, m: THREE.Material, x = 0, y = 0, z = 0): THREE.Mesh {
+function box(
+  w: number,
+  d: number,
+  h: number,
+  m: THREE.Material,
+  x = 0,
+  y = 0,
+  z = 0,
+): THREE.Mesh {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, d, h), m);
   mesh.position.set(x, y, z);
   mesh.castShadow = true;
@@ -40,21 +116,123 @@ function box(w: number, d: number, h: number, m: THREE.Material, x = 0, y = 0, z
   return mesh;
 }
 
-function roundedBox(w: number, d: number, h: number, r: number, m: THREE.Material, x = 0, y = 0, z = 0): THREE.Mesh {
-  const mesh = new THREE.Mesh(new RoundedBoxGeometry(w, d, h, 3, Math.min(r, w / 2, d / 2, h / 2)), m);
+function roundedBox(
+  w: number,
+  d: number,
+  h: number,
+  r: number,
+  m: THREE.Material,
+  x = 0,
+  y = 0,
+  z = 0,
+): THREE.Mesh {
+  const mesh = new THREE.Mesh(
+    new RoundedBoxGeometry(w, d, h, 3, Math.min(r, w / 2, d / 2, h / 2)),
+    m,
+  );
   mesh.position.set(x, y, z);
   mesh.castShadow = true;
   return mesh;
 }
 
-function cylZ(r: number, h: number, m: THREE.Material, x = 0, y = 0, z = 0): THREE.Mesh {
+/** Festkörper aus einem Unterseiten-Raster: gemessene Unterseite, flache Oberseite, Seitenwände */
+function gridGeometry(
+  g: BottomGrid,
+  region?: "nozzle" | "block",
+  colors?: [THREE.Color, THREE.Color],
+): THREE.BufferGeometry {
+  const { nx, ny, cell, x0, y0, zTop, data } = g;
+  const inRegion = (i: number, j: number) => {
+    const v = data[j * nx + i];
+    if (v < 0) return false;
+    if (!region) return true;
+    const r = Math.hypot(x0 + i * cell, y0 + j * cell);
+    return region === "nozzle"
+      ? r <= NOZZLE_REGION_R + cell
+      : r > NOZZLE_REGION_R - cell;
+  };
+  const quad = (i: number, j: number) =>
+    i >= 0 &&
+    j >= 0 &&
+    i < nx - 1 &&
+    j < ny - 1 &&
+    inRegion(i, j) &&
+    inRegion(i + 1, j) &&
+    inRegion(i, j + 1) &&
+    inRegion(i + 1, j + 1);
+  const pos: number[] = [];
+  const col: number[] = [];
+  const push = (i: number, j: number, z: number) => {
+    const x = x0 + i * cell,
+      y = y0 + j * cell;
+    pos.push(x, y, z);
+    if (colors) {
+      const c = Math.hypot(x, y) <= NOZZLE_REGION_R ? colors[0] : colors[1];
+      col.push(c.r, c.g, c.b);
+    }
+  };
+  const h = (i: number, j: number) => data[j * nx + i];
+  for (let j = 0; j < ny - 1; j++)
+    for (let i = 0; i < nx - 1; i++) {
+      if (!quad(i, j)) continue;
+      // Unterseite (nach unten zeigend)
+      push(i, j, h(i, j));
+      push(i + 1, j + 1, h(i + 1, j + 1));
+      push(i + 1, j, h(i + 1, j));
+      push(i, j, h(i, j));
+      push(i, j + 1, h(i, j + 1));
+      push(i + 1, j + 1, h(i + 1, j + 1));
+      // Oberseite
+      push(i, j, zTop);
+      push(i + 1, j, zTop);
+      push(i + 1, j + 1, zTop);
+      push(i, j, zTop);
+      push(i + 1, j + 1, zTop);
+      push(i, j + 1, zTop);
+      // Seitenwände an offenen Kanten
+      const wall = (ai: number, aj: number, bi: number, bj: number) => {
+        push(ai, aj, h(ai, aj));
+        push(bi, bj, h(bi, bj));
+        push(bi, bj, zTop);
+        push(ai, aj, h(ai, aj));
+        push(bi, bj, zTop);
+        push(ai, aj, zTop);
+      };
+      if (!quad(i, j - 1)) wall(i, j, i + 1, j);
+      if (!quad(i + 1, j)) wall(i + 1, j, i + 1, j + 1);
+      if (!quad(i, j + 1)) wall(i + 1, j + 1, i, j + 1);
+      if (!quad(i - 1, j)) wall(i, j + 1, i, j);
+    }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  if (colors)
+    geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function cylZ(
+  r: number,
+  h: number,
+  m: THREE.Material,
+  x = 0,
+  y = 0,
+  z = 0,
+): THREE.Mesh {
   const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 24), m);
   mesh.rotation.x = Math.PI / 2;
   mesh.position.set(x, y, z);
   return mesh;
 }
 
-function rodX(len: number, r: number, m: THREE.Material, x: number, y: number, z: number): THREE.Mesh {
+function rodX(
+  len: number,
+  r: number,
+  m: THREE.Material,
+  x: number,
+  y: number,
+  z: number,
+): THREE.Mesh {
   const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 16), m);
   mesh.rotation.z = Math.PI / 2;
   mesh.position.set(x, y, z);
@@ -102,7 +280,13 @@ export class Machine {
     this.head = head;
     this.y0 = profile.buildVolume.y / 2;
     this.root.rotation.x = -Math.PI / 2; // Druck-Z → three-Y
-    this.root.add(this.frame, this.enclosure, this.bedCarrier, this.gantry, this.toolhead);
+    this.root.add(
+      this.frame,
+      this.enclosure,
+      this.bedCarrier,
+      this.gantry,
+      this.toolhead,
+    );
     this.toolhead.add(this.envelope);
     this.buildFrame();
     this.buildBed();
@@ -114,15 +298,26 @@ export class Machine {
   private buildFrame() {
     const { x: X, y: Y, z: Z } = this.profile.buildVolume;
     const f = this.frame;
-    if (this.profile.kinematics === 'bedslinger') {
+    if (this.profile.kinematics === "bedslinger") {
       // A1: Grundplatte, Y-Schiene, zwei Z-Säulen und Querträger oben
       const baseZ = -38;
       f.add(box(X + 140, Y + 200, 30, mat.frameLight, X / 2, this.y0, baseZ));
       f.add(box(30, Y + 180, 8, mat.rail, X / 2, this.y0, baseZ + 19));
       const ty = this.y0 + this.head.gantry.dy;
       for (const sx of [-45, X + 45]) {
-        f.add(box(34, 40, Z + 120, mat.frameLight, sx, ty, baseZ + (Z + 120) / 2));
-        f.add(cylZ(4, Z + 100, mat.rail, sx + (sx < 0 ? 12 : -12), ty - 12, baseZ + (Z + 100) / 2));
+        f.add(
+          box(34, 40, Z + 120, mat.frameLight, sx, ty, baseZ + (Z + 120) / 2),
+        );
+        f.add(
+          cylZ(
+            4,
+            Z + 100,
+            mat.rail,
+            sx + (sx < 0 ? 12 : -12),
+            ty - 12,
+            baseZ + (Z + 100) / 2,
+          ),
+        );
       }
       f.add(box(X + 124, 40, 26, mat.frameLight, X / 2, ty, baseZ + Z + 120));
       // Bildschirm vorne rechts
@@ -151,7 +346,17 @@ export class Machine {
         f.add(box(14, y1 - y0, 14, mat.frame, x1, (y0 + y1) / 2, pz));
       }
       // Bodenplatte
-      f.add(box(x1 - x0 + 14, y1 - y0 + 14, 6, mat.frame, (x0 + x1) / 2, (y0 + y1) / 2, zMin - 10));
+      f.add(
+        box(
+          x1 - x0 + 14,
+          y1 - y0 + 14,
+          6,
+          mat.frame,
+          (x0 + x1) / 2,
+          (y0 + y1) / 2,
+          zMin - 10,
+        ),
+      );
       // Z-Spindeln
       for (const [px, py] of [
         [x0 + 30, y0 + 40],
@@ -161,7 +366,8 @@ export class Machine {
         f.add(cylZ(4, H - 20, mat.rail, px, py, cz));
       // Gehäuse: Seiten, Rückwand, Glastür vorne und Glasdeckel
       const e = this.enclosure;
-      const side = (w: number, h: number) => new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat.glass);
+      const side = (w: number, h: number) =>
+        new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat.glass);
       // Scheiben 4 mm vor den Außenflächen des Rahmens (Pfosten 14 mm), sonst flackern sie mit dem Rahmen
       const off = 7 + 4;
       const front = side(x1 - x0 + 14, H + 14);
@@ -194,13 +400,30 @@ export class Machine {
     for (let x = 0; x <= X + 1e-6; x += 10) lines.push(x, 0, 0.02, x, Y, 0.02);
     for (let y = 0; y <= Y + 1e-6; y += 10) lines.push(0, y, 0.02, X, y, 0.02);
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(lines, 3));
-    c.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.12 })));
+    g.setAttribute("position", new THREE.Float32BufferAttribute(lines, 3));
+    c.add(
+      new THREE.LineSegments(
+        g,
+        new THREE.LineBasicMaterial({
+          color: 0x000000,
+          transparent: true,
+          opacity: 0.12,
+        }),
+      ),
+    );
     // Offizielle Bambu-Bettkontur (AGPL, aus Bambu Studio)
-    const stl = this.profile.id === 'h2d' ? 'bbl-3dp-H2D.stl' : 'bbl-3dp-X1.stl';
+    const stl =
+      this.profile.id === "h2d" ? "bbl-3dp-H2D.stl" : "bbl-3dp-X1.stl";
     loadStl(stl).then((geo) => {
       if (!geo) return;
-      const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x1d1f22, metalness: 0.3, roughness: 0.7 }));
+      const m = new THREE.Mesh(
+        geo,
+        new THREE.MeshStandardMaterial({
+          color: 0x1d1f22,
+          metalness: 0.3,
+          roughness: 0.7,
+        }),
+      );
       m.position.z = -0.62;
       m.receiveShadow = true;
       c.add(m);
@@ -215,7 +438,7 @@ export class Machine {
     // X-Achse: zwei Stangen/Schiene auf Höhe `zBottom` über der Düse, `dy` hinter der Düse
     g.add(rodX(len, 5, mat.rod, X / 2, dy - 4, zBottom + 6));
     g.add(rodX(len, 5, mat.rod, X / 2, dy + 6, zBottom + 18));
-    if (this.profile.kinematics === 'corexy') {
+    if (this.profile.kinematics === "corexy") {
       // Y-Schlitten links und rechts
       g.add(box(30, 40, 30, mat.frame, -50, dy, zBottom + 12));
       g.add(box(30, 40, 30, mat.frame, X + 50, dy, zBottom + 12));
@@ -227,41 +450,110 @@ export class Machine {
   private buildToolhead() {
     const t = this.toolhead;
     const head = this.head;
-    const body = head.parts.find((p) => p.name === 'Druckkopf');
-    const heater = head.parts.find((p) => p.name.startsWith('Heizblock'));
-    const nozzleH = head.parts.find((p) => p.name === 'Düse')?.zTop ?? 4;
+    const body = head.parts.find((p) => p.name === "Druckkopf");
+    const heater = head.parts.find((p) => p.name.startsWith("Heizblock"));
+    const nozzleH = head.parts.find((p) => p.name === "Düse")?.zTop ?? 4;
     const spacing = head.dual?.spacing ?? 0;
-    const light = this.profile.id === 'h2d' || this.profile.id === 'a1';
+    const light = this.profile.id === "h2d" || this.profile.id === "a1";
     if (body) {
       const bodyH = body.zTop - body.zBottom;
       const cx = spacing / 2;
-      t.add(box(body.sx, body.sy, bodyH, light ? mat.headLight : mat.head, cx, body.cy, body.zBottom + bodyH / 2));
+      t.add(
+        box(
+          body.sx,
+          body.sy,
+          bodyH,
+          light ? mat.headLight : mat.head,
+          cx,
+          body.cy,
+          body.zBottom + bodyH / 2,
+        ),
+      );
       // Frontabdeckung mit Akzentstreifen
-      t.add(box(body.sx * 0.7, 2, 4, mat.accent, cx, body.cy - body.sy / 2 - 0.8, body.zBottom + bodyH * 0.6));
+      t.add(
+        box(
+          body.sx * 0.7,
+          2,
+          4,
+          mat.accent,
+          cx,
+          body.cy - body.sy / 2 - 0.8,
+          body.zBottom + bodyH * 0.6,
+        ),
+      );
       // Bauteillüfter-Kanal links
-      t.add(box(14, body.sy * 0.6, 10, mat.head, cx - body.sx / 2 - 6, body.cy, body.zBottom + 6));
+      t.add(
+        box(
+          14,
+          body.sy * 0.6,
+          10,
+          mat.head,
+          cx - body.sx / 2 - 6,
+          body.cy,
+          body.zBottom + 6,
+        ),
+      );
     }
     const nozzleCount = head.dual ? 2 : 1;
     for (let k = 0; k < nozzleCount; k++) {
       const n = new THREE.Group();
       n.position.x = k * spacing;
+      if (heater?.kind === "grid" && heater.grid) {
+        // Gemessene Geometrie (Fabians STEP-Modell): Düse und Socke in einem Körper
+        const m = new THREE.Mesh(
+          gridGeometry(heater.grid, undefined, [
+            new THREE.Color(0xc9a227),
+            new THREE.Color(0x1b1b1d),
+          ]),
+          mat.measured,
+        );
+        m.castShadow = true;
+        n.add(m);
+        this.nozzles.push(n);
+        t.add(n);
+        continue;
+      }
       if (heater) {
         // Heizblock mit Silikonsocke in den Maßen des Kollisionsmodells
         const hh = heater.zTop - heater.zBottom;
-        if (heater.kind === 'cyl') {
-          const sock = new THREE.Mesh(new THREE.CylinderGeometry(heater.sx, heater.sx, hh, 32), mat.sock);
+        if (heater.kind === "cyl") {
+          const sock = new THREE.Mesh(
+            new THREE.CylinderGeometry(heater.sx, heater.sx, hh, 32),
+            mat.sock,
+          );
           sock.rotation.x = Math.PI / 2;
           sock.position.z = heater.zBottom + hh / 2;
           n.add(sock);
         } else {
-          n.add(roundedBox(heater.sx, heater.sy, hh, 2, mat.sock, 0, 0, heater.zBottom + hh / 2));
+          n.add(
+            roundedBox(
+              heater.sx,
+              heater.sy,
+              hh,
+              2,
+              mat.sock,
+              0,
+              0,
+              heater.zBottom + hh / 2,
+            ),
+          );
         }
         // Metall des Heizblocks schaut oben heraus
-        n.add(box(heater.kind === 'cyl' ? heater.sx * 1.2 : heater.sx * 0.6, heater.kind === 'cyl' ? heater.sx * 1.2 : heater.sy * 0.6, 3, mat.heater, 0, 0, heater.zTop + 1.5));
+        n.add(
+          box(
+            heater.kind === "cyl" ? heater.sx * 1.2 : heater.sx * 0.6,
+            heater.kind === "cyl" ? heater.sx * 1.2 : heater.sy * 0.6,
+            3,
+            mat.heater,
+            0,
+            0,
+            heater.zTop + 1.5,
+          ),
+        );
       }
       // Düse als Drehkörper: flache Spitze, 45°-Kegel, Zylinder bis zur Socke
-      const tip = head.parts.find((p) => p.name === 'Düsenspitze');
-      const cone = head.parts.find((p) => p.name === 'Düse');
+      const tip = head.parts.find((p) => p.name === "Düsenspitze");
+      const cone = head.parts.find((p) => p.name === "Düse");
       const r0 = tip?.sx ?? 0.75;
       const r1 = cone?.sx ?? 2;
       const prof = [
@@ -271,7 +563,10 @@ export class Machine {
         new THREE.Vector2(r1, nozzleH + 0.5),
         new THREE.Vector2(0.2, nozzleH + 0.5),
       ];
-      const lathe = new THREE.Mesh(new THREE.LatheGeometry(prof, 32), mat.nozzle);
+      const lathe = new THREE.Mesh(
+        new THREE.LatheGeometry(prof, 32),
+        mat.nozzle,
+      );
       lathe.rotation.x = Math.PI / 2;
       n.add(lathe);
       this.nozzles.push(n);
@@ -283,22 +578,44 @@ export class Machine {
   buildEnvelope(active: number) {
     this.envelope.clear();
     for (const p of partsForNozzle(this.head, active)) {
-      if (p.name === 'Düsenspitze') continue;
+      if (p.name === "Düsenspitze") continue;
+      if (p.kind === "grid" && p.grid) {
+        const gm = new THREE.Mesh(gridGeometry(p.grid, p.region), mat.envelope);
+        gm.position.set(p.cx, p.cy, p.zBottom);
+        this.envelope.add(gm);
+        continue;
+      }
       const h = Math.max(0.5, p.zTop - p.zBottom);
       const geo =
-        p.kind === 'box'
+        p.kind === "box"
           ? new THREE.BoxGeometry(p.sx, p.sy, h)
-          : new THREE.CylinderGeometry(p.sx, p.kind === 'cone' ? (p.r0 ?? p.sx) : p.sx, h, 24);
+          : new THREE.CylinderGeometry(
+              p.sx,
+              p.kind === "cone" ? (p.r0 ?? p.sx) : p.sx,
+              h,
+              24,
+            );
       const m = new THREE.Mesh(geo, mat.envelope);
-      if (p.kind !== 'box') m.rotation.x = Math.PI / 2;
+      if (p.kind !== "box") m.rotation.x = Math.PI / 2;
       m.position.set(p.cx, p.cy, p.zBottom + h / 2);
-      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), mat.envelopeEdge);
+      const edges = new THREE.LineSegments(
+        new THREE.EdgesGeometry(geo),
+        mat.envelopeEdge,
+      );
       edges.position.copy(m.position);
       edges.rotation.copy(m.rotation);
       this.envelope.add(m, edges);
     }
     const g = this.head.gantry;
-    const band = box(this.profile.buildVolume.x * 2.2, g.halfWidth * 2, 3, mat.envelope, 0, g.dy, g.zBottom + 1.5);
+    const band = box(
+      this.profile.buildVolume.x * 2.2,
+      g.halfWidth * 2,
+      3,
+      mat.envelope,
+      0,
+      g.dy,
+      g.zBottom + 1.5,
+    );
     this.envelope.add(band);
     this.envelope.userData.active = active;
   }
@@ -316,7 +633,7 @@ export class Machine {
     const lift = this.head.dual?.lift ?? 0;
     // Kopfgruppe bezieht sich auf die linke Düse; bei aktiver rechter Düse verschiebt sich alles
     const ox = active === 1 ? -spacing : 0;
-    if (this.profile.kinematics === 'bedslinger') {
+    if (this.profile.kinematics === "bedslinger") {
       this.bedCarrier.position.set(0, this.y0 - y, 0);
       this.toolhead.position.set(x + ox, this.y0, z);
       this.gantry.position.set(0, this.y0, z);
@@ -337,7 +654,11 @@ export class Machine {
   nozzleWorld(target: THREE.Vector3): THREE.Vector3 {
     this.toolhead.updateWorldMatrix(true, false);
     const active = (this.envelope.userData.active as number) ?? 0;
-    const local = new THREE.Vector3(active === 1 ? this.head.dual?.spacing ?? 0 : 0, 0, 0);
+    const local = new THREE.Vector3(
+      active === 1 ? (this.head.dual?.spacing ?? 0) : 0,
+      0,
+      0,
+    );
     return target.copy(local).applyMatrix4(this.toolhead.matrixWorld);
   }
 }

@@ -215,7 +215,9 @@ Datei (.gcode / .gcode.3mf)
 | Düsenspitze / Kegel | Ø 1,5 mm flach, 45° bis Ø 4 mm ⚠️ | gleich | gleich | gleich | nach Fotos, Bambu nennt keine Maße |
 | Kopfgehäuse | ⚠️ | ⚠️ | ⚠️ | ⚠️ | grobe Schätzung nach Fotos |
 
-Bambu veröffentlicht keine Maßzeichnungen von Hotend und Socke. Die ⚠️-Werte bitte mit dem Messschieber prüfen und im Reiter „Kopfmodell“ eintragen.
+Bambu veröffentlicht keine Maßzeichnungen von Hotend und Socke. Die ⚠️-Werte bitte mit dem Messschieber prüfen und im Reiter „Kopf“ eintragen.
+
+**Update 2026-11-30: gemessene Düse für A1, H2D und X2D.** Fabian hat ein STEP-Modell von Düse und Heizblock mit Socke geliefert (Text auf der Socke = vorne). Daraus wird die Unterseite als Höhenraster (0,25 mm) abgeleitet, `src/sim/hotend-h2-bottom.json`; das STEP-Modell selbst liegt nicht im Repo. Ergebnis: flache Spitze Ø ca. 0,9 mm, Kegel deutlich steiler als 45° (ca. 57°), Düse ragt 2,5 mm unter den Block, Block 14,5 × 15,2 mm mit Fasen (vorne steil, hinten flach auslaufend, seitlich 45°). Kollisionsprüfung und Darstellung nutzen dieses Raster direkt. Der X1C nutzt weiter die Schätzwerte.
 
 - Das Kopfmodell wird in Höhenbänder gerastert. Je Bewegung wird alle 0,25 mm geprüft, ob Material über der Unterkante eines Kopfteils liegt. Grobe Blockmaxima überspringen leere Bereiche, deshalb kostet ein planarer Druck fast nichts.
 - **Ereignisarten:** Kopfteil trifft Material (kritisch je nach Teil), Düse fährt durch Material (Warnung, mehr als 0,2 mm), Düse unter dem Bett, außerhalb des Bereichs der Düse, über der Maximalhöhe.

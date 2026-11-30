@@ -720,13 +720,13 @@ function renderHeadPanel() {
     .map(
       (p, k) => `<span>${escapeHtml(p.name)}</span>
       <input data-p="${k}" data-f="zBottom" type="number" step="0.1" value="${p.zBottom}" title="Unterkante über Düsenspitze">
-      <input data-p="${k}" data-f="sx" type="number" step="0.5" value="${p.sx}" title="${p.kind === 'box' ? 'Breite X' : 'Radius'}">
+      <input data-p="${k}" data-f="sx" type="number" step="0.5" value="${p.sx}" title="${p.kind === 'box' ? 'Breite X' : 'Radius'}" ${p.kind === 'grid' ? 'disabled' : ''}>
       <input data-p="${k}" data-f="sy" type="number" step="0.5" value="${p.sy}" title="Tiefe Y" ${p.kind === 'box' ? '' : 'disabled'}>
       <input data-p="${k}" data-f="cy" type="number" step="0.5" value="${p.cy}" title="Versatz nach hinten">`,
     )
     .join('');
   $('#head').innerHTML = `
-    <p class="note">Maße relativ zur Düsenspitze in mm. Gantry-Abstand und Düsenhöhe stammen aus der Datei (<code>extruder_clearance_*</code>, <code>nozzle_height</code>), Heizblock und Kopfkörper sind ⚠️ geschätzt. Für die Forschung am besten nachmessen und eintragen.</p>
+    <p class="note">Maße relativ zur Düsenspitze in mm. Gantry-Abstand und Düsenhöhe stammen aus der Datei (<code>extruder_clearance_*</code>, <code>nozzle_height</code>), ${h.parts.some((p) => p.kind === 'grid') ? 'Düse und Heizblock mit Socke sind aus deinem STEP-Modell vermessen (Unterseite im 0,25-mm-Raster, Feld „Unterkante“ verschiebt sie nur in der Höhe). Der Kopfkörper ist ⚠️ geschätzt.' : 'Heizblock und Kopfkörper sind ⚠️ geschätzt. Für die Forschung am besten nachmessen und eintragen.'}</p>
     <div class="head-grid">
       <span class="h">Teil</span><span class="h">Unterk.</span><span class="h">X / r</span><span class="h">Y</span><span class="h">hinten</span>
       ${rows}

@@ -59,6 +59,14 @@ function buildKernel(model: HeadModel, active: number): Kernel {
     minY = 0,
     maxY = 0;
   for (const p of parts) {
+    if (p.kind === 'grid' && p.grid) {
+      const g = p.grid;
+      minX = Math.min(minX, p.cx + g.x0);
+      maxX = Math.max(maxX, p.cx + g.x0 + (g.nx - 1) * g.cell);
+      minY = Math.min(minY, p.cy + g.y0);
+      maxY = Math.max(maxY, p.cy + g.y0 + (g.ny - 1) * g.cell);
+      continue;
+    }
     const hx = p.kind === 'box' ? p.sx / 2 : p.sx;
     const hy = p.kind === 'box' ? p.sy / 2 : p.sx;
     minX = Math.min(minX, p.cx - hx);
