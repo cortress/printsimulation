@@ -76,9 +76,9 @@ Ein JSON-Profil je Drucker steuert Bauraum, Kinematik und Darstellung.
 | Drucker | Kinematik | Bauraum (X×Y×Z mm) | Düsen | Besonderheiten |
 |---|---|---|---|---|
 | **A1** | Bettschubser (Y-Bett bewegt sich) | 256 × 256 × 256 | 1 | AMS lite, offener Rahmen, Kopf bewegt X/Z |
-| **X1C** | CoreXY, Bett fährt in Z | 256 × 256 × 256 | 1 | AMS, geschlossenes Gehäuse, Lidar |
-| **H2D** | CoreXY, Bett fährt in Z | 350 × 320 × 325 (gesamt) ⚠️ | 2 (links/rechts) | Pro Düse kleinerer Bereich, beheizte Kammer, AMS 2 Pro / AMS HT |
-| **X2D** | CoreXY, Bett fährt in Z | 256 × 256 × 260 (Hauptdüse), 235,5 × 256 × 256 (Zweitdüse) ⚠️ | 2 | Nachfolger-Linie X1C mit Doppeldüse |
+| **X1C** | CoreXY, Bett fährt in Z | 256 × 256 × 250 ✅ (`printable_height = 250`) | 1 | AMS, geschlossenes Gehäuse, Lidar; Sperrbereich 18 × 28 mm vorne links (Auswurf) |
+| **H2D** | CoreXY, Bett fährt in Z | 350 × 320 × 325 ✅; Düse 1: X 0–325, Höhe 320; Düse 2: X 25–350, Höhe 325 | 2 (links/rechts) | beheizte Kammer, Prime Tower beim Düsenwechsel, AMS 2 Pro / AMS HT |
+| **X2D** | CoreXY, Bett fährt in Z | 256 × 256 × 261 ✅; Düse 1 (Direct Drive): X 0–256, Höhe 261; Düse 2 (Bowden): X 20,5–256, Höhe 256 | 2 | Nachfolger-Linie X1C mit Doppeldüse, zweite Düse als Bowden |
 
 Profil-Felder: `buildVolume`, `perNozzleVolume`, `nozzleOffsets`, `kinematics` (`bedslinger` | `corexy`), `maxAccel`, `maxSpeed`, `homePosition`, `purgePosition`, `cutterPosition`, `modelFile` (3D-Modell des Druckers, vereinfacht).
 
@@ -108,7 +108,7 @@ Fabian liefert Testdateien. Gewünscht je Drucker:
 - beim H2D/X2D ein Druck, der beide Düsen nutzt,
 - optional ein großes Teil (> 50 MB G-Code) für den Leistungstest.
 
-Ablage: kleine Dateien (< 5 MB) in `test/fixtures/<drucker>/`, große nur lokal oder als Release-Asset, nicht in GitHub Pages.
+Ablage: Fabians Originaldateien kommen **nicht** ins öffentliche Repo (eigene Bauteile, 3,5–14 MB). Für die Tests werden daraus kurze Ausschnitte erzeugt (Header, Config-Block, ein Layer, ein Düsenwechsel) und als `test/fixtures/<drucker>/*.gcode` abgelegt. Die vollen Dateien bleiben lokal für Leistungstests.
 
 ### 2.6 Gefundene 3D-Modelle und Lizenzen
 Fabian hat keine eigenen Modelle, daher werden frei lizenzierte genutzt. Die Seite ist öffentlich, also zählt nur, was die Lizenz zum Weitergeben erlaubt.
@@ -143,7 +143,34 @@ Bambu selbst bietet keine offiziellen CAD-Modelle der Drucker an ([Forum-Thread]
 4. H2D: Gehäuse aus dem CC-BY-NC-SA-Modell (die Seite bleibt nicht kommerziell), Innenmechanik selbst modellieren.
 5. Alle Quellen und Lizenzen in `public/models/CREDITS.md` eintragen.
 
-Druckererkennung: aus `printer_model` im Config-Block bzw. `slice_info.config`; Fallback: manuelle Auswahl.
+Druckererkennung: aus `printer_model` im Config-Block bzw. `printer_model_id` in `slice_info.config`; Fallback: manuelle Auswahl.
+
+### 2.7 Erkenntnisse aus Fabians Testdateien (2026-11-30)
+Ausgewertet: X1C (`PCK2`, Bambu Studio 01.10, 12 MB G-Code, 472 k Zeilen), H2D (`Schutzkappe`, Studio 02.09, PLA + TPU, 31 MB, 1,3 Mio. Zeilen), X2D (`ML_2590 Dichtung`, Studio 02.07, TPU + PVA-Stützmaterial, 48 MB, 1,9 Mio. Zeilen). Ein AMS-Farbwechsel fehlt noch.
+
+**Metadaten im `.gcode.3mf`** (alle bestätigt):
+- `slice_info.config`: `printer_model_id` (BL-P001 / O1D / N6), Filamente mit Typ, Farbe, Gramm und `group_id` (welche Düse), `<nozzle>`-Einträge, `layer_filament_lists` (welche Filamente in welchen Layern), `prediction` in Sekunden (X1C 9.894 s, H2D 37.762 s, X2D 66.815 s → Referenzwerte für unsere Zeitberechnung).
+- `filament_sequence.json` (nur Doppeldüse): `nozzle_sequence` und `sequence` aller Wechsel in Reihenfolge → ideal für eine Wechsel-Zeitleiste.
+- `plate_1.json`: Bounding-Boxen je Objekt, `filament_colors`, `bed_type`.
+- Vorschaubilder `plate_1.png`, `top_1.png`, `pick_1.png` → als Vorschau vor dem Laden.
+
+**Config-Block im G-Code:** `printer_model`, `printable_area`, `printable_height`, `extruder_printable_area` (Bereich je Düse, getrennt mit `#`), `extruder_printable_height`, `extruder_type` (X2D: `Direct Drive,Bowden`), `physical_extruder_map = 1,0`, `master_extruder_id`, `machine_max_speed_x` (X1C 500, H2D/X2D 1000 mm/s), `machine_max_acceleration_x` (20.000), `default_acceleration`, `wipe_tower_x/y`, `filament_colour`. Damit lassen sich die Druckerprofile größtenteils direkt aus der Datei füllen.
+
+**Düsenwechsel (H2D und X2D):**
+- `extruder_offset = 0x0,0x0`: Die Koordinaten im G-Code sind schon auf das gemeinsame Koordinatensystem umgerechnet, den Versatz gleicht die Firmware aus. Für die Simulation heißt das: Bahnen direkt zeichnen, den Versatz nur im 3D-Modell der Düsen darstellen.
+- Marker: `; CP TOOLCHANGE START`, `; toolchange #n`, `; material : TPU -> PLA`, `; NOZZLE_CHANGE_START OF1 NF0 ON1 NN0` (alter/neuer Filament-Index, alte/neue Düse), `; NOZZLE_CHANGE_END`.
+- Ablauf: `M620 S{n}A` … `T{n} H-1` … `SYNC T{n}` … `M621 S{n}A`. Die eigentliche Wechselbewegung macht die Firmware intern. Sie steht nicht im G-Code und muss deshalb als feste Animation mit geschätzter Dauer nachgebaut werden (`total_load_time` in `slice_info` gibt einen Anhaltspunkt).
+- Vorheizen/Abkühlen der wartenden Düse: `M104 T0 S200 N0 C` → Temperaturanzeige je Düse.
+- H2D nutzt einen Prime Tower (`; FEATURE: Prime tower`, `WIPE_TOWER_START/END`), die X2D-Datei nicht.
+- ⚠️ Welche logische Düse links oder rechts sitzt, über `physical_extruder_map` und `extruder_printable_area` klären (Düse 1 erreicht X 0–325, also vermutlich links).
+
+**Weitere Befunde:**
+- Bögen sind häufig: X1C-Datei mit ca. 62.000 `G2/G3`. Die Bogen-Zerlegung ist Pflicht.
+- Objektmarker: `M624`/`M625` und `; start printing object, unique label id` → Objekte einzeln ein- und ausblendbar.
+- Layer: `; CHANGE_LAYER`, `; Z_HEIGHT:`, `; LAYER_HEIGHT:`, `M991`, `; SKIPPABLE_START/END`.
+- Viele undokumentierte Firmware-Befehle (`M620.10`, `M620.11`, `M620.15`, `M620.22`, `M983.3`, `M1015.x`, `M9711`, `M993`, `G150.x`, `G383`, `SYNC`) → als „Firmware-Aktion“ mit geschätzter Dauer behandeln, unbekannte loggen.
+- Drei verschiedene Bambu-Studio-Versionen (01.10, 02.07, 02.09) mit unterschiedlichem Wechsel-G-Code → der Parser orientiert sich an den Kommentar-Markern und `T`-Befehlen, nicht an festen Befehlsfolgen.
+- Dateigrößen bis 48 MB und 1,9 Mio. Zeilen bestätigen: Streaming-Parser im Web Worker ist nötig.
 
 ---
 
@@ -253,8 +280,11 @@ Entschieden (2026-11-30):
 
 - Keine eigenen Druckermodelle vorhanden, frei lizenzierte nutzen (Recherche in 2.6).
 
+- Repo steht unter AGPL-3.0 (Fabian, 2026-11-30).
+- Testdateien für X1C, H2D und X2D geliefert (Auswertung in 2.7).
+
 Offen:
-1. Repo unter AGPL-3.0 stellen (nötig für die Bambu-Studio-Dateien)?
+1. Testdatei mit AMS-Farbwechsel und eine A1-Datei fehlen noch.
 2. Soll die Anbindung an den Filamentbestand von Anfang an mitgedacht werden?
 3. Elegoo Gigas gleich im MVP oder später?
 
