@@ -279,18 +279,14 @@ Entschieden (2026-11-30):
 - Web-App, Deployment über GitHub Pages.
 - Drucker so realistisch wie möglich darstellen.
 - Fabian liefert Testdateien.
-
 - Keine eigenen Druckermodelle vorhanden, frei lizenzierte nutzen (Recherche in 2.6).
-
 - Repo steht unter AGPL-3.0 (Fabian, 2026-11-30).
-- Testdateien für X1C, H2D und X2D geliefert (Auswertung in 2.7).
-
-Offen:
-- A1-Testdatei geliefert; AMS nur zum Nachfüllen, keine Farbwechsel (Fabian, 2026-11-30).
+- Testdateien für A1, X1C, H2D und X2D geliefert (Auswertung in 2.7).
+- AMS nur zum Nachfüllen desselben Filaments, keine Farbwechsel (Fabian, 2026-11-30).
 
 Offen:
 1. Soll die Anbindung an den Filamentbestand von Anfang an mitgedacht werden?
-3. Elegoo Gigas gleich im MVP oder später?
+2. Elegoo Gigas gleich im MVP oder später?
 
 ## 7. Risiken
 - **Modell-Lizenzen:** realistische Druckermodelle sind oft nicht frei nutzbar; öffentliche Pages-Seite → nur Modelle mit passender Lizenz.
