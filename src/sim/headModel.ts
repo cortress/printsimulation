@@ -64,8 +64,8 @@ export function headModelFor(profile: PrinterProfile, config: Record<string, str
   const rodDist = num(config, 'extruder_clearance_dist_to_rod', 33);
   const body = BODY[profile.id];
   const parts: HeadPart[] = [
-    { name: 'Düsenspitze', kind: 'cyl', cx: 0, cy: 0, sx: 1.2, sy: 1.2, zBottom: 0, zTop: 0.05, severity: 'warn' },
-    { name: 'Düse', kind: 'cone', cx: 0, cy: 0, sx: 2.0, sy: 2.0, r0: 1.2, zBottom: 0, zTop: nozzleHeight, severity: 'warn' },
+    { name: 'Düsenspitze', kind: 'cyl', cx: 0, cy: 0, sx: 0.75, sy: 0.75, zBottom: 0, zTop: 0.05, severity: 'warn' },
+    { name: 'Düse', kind: 'cone', cx: 0, cy: 0, sx: 2.0, sy: 2.0, r0: 0.75, zBottom: 0, zTop: nozzleHeight, severity: 'warn' },
     {
       name: 'Heizblock',
       kind: 'box',
@@ -92,7 +92,7 @@ export function headModelFor(profile: PrinterProfile, config: Record<string, str
   const model: HeadModel = {
     parts,
     gantry: { dy: rodDist, halfWidth: 10, zBottom: rodHeight },
-    cellSize: 0.5,
+    cellSize: 0.25,
     plowTolerance: 0.2,
     clearanceTolerance: 0.05,
     ownPathWindow: 4,

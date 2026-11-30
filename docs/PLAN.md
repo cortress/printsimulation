@@ -1,7 +1,7 @@
 ---
 title: Plan – G-Code-Simulation für Bambu-Lab-Drucker
 tags: [3d-druck, bambu, gcode, simulation, plan]
-status: entwurf
+status: umgesetzt
 erstellt: 2026-11-30
 repo: cortress/printsimulation
 ---
@@ -10,7 +10,7 @@ repo: cortress/printsimulation
 
 Ziel: Eine Software, die G-Code von **Bambu Lab A1, X1C, H2D und X2D** einliest und den Druck als **Animation** abspielt: Druckkopf fährt, Material wird Schicht für Schicht aufgebaut, Farbwechsel (AMS) und Düsenwechsel (H2D/X2D) sind sichtbar, Zeiten sind realistisch.
 
-> Status: Planung, noch keine Umsetzung. Werte mit ⚠️ vor dem Bau mit echten Dateien bzw. offiziellen Datenblättern prüfen.
+> Status (2026-11-30): Phasen 0 bis 4 umgesetzt und live unter https://cortress.github.io/printsimulation/. Werte mit ⚠️ sind Schätzungen und in der App unter „Kopfmodell“ änderbar.
 
 ---
 
@@ -175,101 +175,89 @@ Ausgewertet: X1C (`PCK2`, Bambu Studio 01.10, 12 MB G-Code, 472 k Zeilen), H2D (
 
 ---
 
-## 3. Architektur
+## 3. Architektur (umgesetzt)
 
 ```
 Datei (.gcode / .gcode.3mf)
    │
    ▼
-[Loader]  ── JSZip, Plattenauswahl, Metadaten (Farben, Drucker)
-   │
+[Web Worker]  src/worker/simWorker.ts
+   │  loader/threemf.ts   fflate, Plattenauswahl mit Vorschaubild, slice_info (Filamente, Druckermodell)
+   │  gcode/parser.ts     G0–G3 (Bögen, Helix), G90/91/92, M82/83, M204, M220, T/M620, Heizzeiten, Bambu-Marker
+   │  sim/planner.ts      Trapez-Profil, Junction Deviation, Achs- und Beschleunigungslimits aus der Datei
+   │  sim/collision.ts    Höhenkarte + Kopfmodell, prüft jede Bewegung
+   │  → Typed Arrays (Transferable): Positionen, Zeiten, Bahnen, Kollisionsereignisse
    ▼
-[Parser]  (Web Worker, Streaming, zeilenweise)
-   │  → Liste von Moves: {start, end, e, feedrate, tool, feature, layer, lineNo}
-   ▼
-[Motion-Planner]  Trapez-Profil mit Beschleunigung + Junction Deviation
-   │  → Zeitstempel je Move (t0, t1), Gesamtdauer, Abgleich mit M73
-   ▼
-[Szene / Renderer] (Three.js)
-   │  ├─ Druckermodell (Bett, Gantry, Kopf, Düsen)
-   │  ├─ Extrusionen als Instanced Tubes/Ribbons, gebündelt pro Layer
-   │  └─ Kopf-Position interpoliert zur aktuellen Zeit
-   ▼
-[Timeline / UI]  Play/Pause, Tempo 1×–1000×, Layer-Slider, Sprung zu Farbwechsel
+[Hauptthread]  src/main.ts
+   ├─ render/machine.ts  Drucker (Rahmen, Bett, Gantry, Kopf, Düsen, Kollisionskörper), Kinematik je Drucker
+   ├─ render/beads.ts    alle Bahnen als eine Instanced-Mesh, Fortschritt per Shader-Uniform (kein Neuaufbau beim Abspielen)
+   ├─ render/colors.ts   Farbe nach Bahntyp, Filament, Düse, Tempo, Z-Neigung, Schicht, Kollision
+   └─ UI                 Positionsanzeige wie an einer CNC, Zeitleiste mit Ereignissen, G-Code-Zeile, Kamera folgt der Düse
 ```
 
-### Module
-1. **`loader/`** – Dateieingang, 3MF-Entpacken, Metadaten-Parser (XML + JSON).
-2. **`parser/`** – G-Code-Tokenizer, Zustandsmaschine (Position, Modi, Werkzeug, Feature), Bogen-Zerlegung, Bambu-Marker.
-3. **`planner/`** – Zeitberechnung je Move; Firmware-ähnlich (Beschleunigung, Geschwindigkeitslimits). Ziel: Abweichung < 5 % zur Bambu-Schätzung.
-4. **`profiles/`** – JSON-Profile A1, X1C, H2D, X2D.
-5. **`render/`** – Three.js-Szene, Instancing, LOD (ferne Layer als vereinfachte Mesh), Farbmodus umschaltbar: nach Filament, Feature, Geschwindigkeit, Linienbreite.
-6. **`anim/`** – Zeitachse, Interpolation Kopfposition, Bettschubser-Logik (A1: Bett statt Kopf in Y), Z-Absenkung (CoreXY: Bett fährt runter).
-7. **`ui/`** – Steuerung, Infopanel (Layer, Zeit, Temperaturen, Filament, Feature), G-Code-Zeile zur aktuellen Position.
+### Messwerte mit Fabians Dateien
+| Datei | Zeilen | Bewegungen | Lesen + Planen + Prüfen | Zeit vs. Bambu Studio |
+|---|---|---|---|---|
+| A1 | 0,56 Mio. | 0,82 Mio. | ca. 1,3 s | −0,8 % |
+| X1C | 0,47 Mio. | 0,39 Mio. | ca. 1,0 s | −1,5 % |
+| H2D (2 Düsen) | 1,3 Mio. | 1,0 Mio. | ca. 1,6 s | −0,5 % |
+| X2D (2 Düsen) | 1,9 Mio. | 1,6 Mio. | ca. 2,0 s | −0,9 % |
 
-### Performance-Ansatz
-- Parsing und Planung im Web Worker, Ergebnis als `Float32Array` (Transferable).
-- Geometrie pro Layer erzeugen, nur aktuell sichtbaren Bereich hochaufgelöst.
-- Während der Animation den laufenden Layer segmentweise „wachsen“ lassen (Draw-Range), fertige Layer statisch.
-- Ziel: 50-MB-G-Code (ca. 1–2 Mio. Moves) in < 10 s laden, 60 fps.
+### Kollisionsprüfung (Kern für Non-Planar)
+- **Höhenkarte** des abgelegten Materials (Raster 0,25 mm): jede Extrusion trägt ihre Oberkante als Kapsel ein. Das ist für Non-Planar korrekt, weil Material nur von oben erreicht wird.
+- **Kopfmodell** relativ zur Düsenspitze: Düsenspitze (Ø 1,5 mm ⚠️), Düsenkegel 45° ⚠️, Heizblock ⚠️, Kopfgehäuse ⚠️, Gantry/X-Achse aus `extruder_clearance_height_to_rod` (echter Wert aus der Datei). Bei H2D/X2D zusätzlich die angehobene inaktive Düse.
+- Das Kopfmodell wird in Höhenbänder gerastert. Je Bewegung wird alle 0,25 mm geprüft, ob Material über der Unterkante eines Kopfteils liegt. Grobe Blockmaxima überspringen leere Bereiche, deshalb kostet ein planarer Druck fast nichts.
+- **Ereignisarten:** Kopfteil trifft Material (kritisch je nach Teil), Düse fährt durch Material (Warnung, mehr als 0,2 mm), Düse unter dem Bett, außerhalb des Bereichs der Düse, über der Maximalhöhe.
+- **Eigene frische Bahn** (die letzten 4 mm) wird für Spitze und Kegel ignoriert, sonst würde jede Bahn mit sich selbst kollidieren.
+- Toleranzen, Raster und alle Kopfmaße sind in der App änderbar, die Prüfung läuft dann neu.
+- Grenzen: Material wird als starre Oberkante behandelt (kein Verformen, kein Schrumpfen). Kopfmaße außer Düsenhöhe und Gantry sind geschätzt, bitte am echten Drucker nachmessen.
+
+### Beispieldateien
+`scripts/make-demos.mjs` erzeugt synthetische Dateien für die öffentliche Seite (keine Kundendaten): Non-Planar-Welle (keine Kollision), zu steile Non-Planar-Flanken (Heizblock trifft), Teil neben hoher Wand (Kopf trifft), H2D mit Düsenwechsel je Schicht. `src/sim/demos.test.ts` prüft diese Erwartungen.
 
 ---
 
 ## 4. Umsetzungsphasen
 
-### Phase 0 – Grundlagen ✅ (umgesetzt 2026-11-30)
-- Repo-Setup: Vite + TypeScript + Three.js, ESLint, Vitest.
-- GitHub-Actions-Workflow für Pages, damit von Anfang an jede Version online testbar ist.
-- **Testdateien sammeln:** je Drucker ein kleines `.gcode.3mf` (Einfarbig, Mehrfarbig mit AMS, H2D/X2D mit beiden Düsen). Ohne echte Dateien keine sichere Marker-Erkennung.
+### Phase 0 – Grundlagen ✅
+Vite + TypeScript + Three.js, ESLint, Vitest, Pages-Workflow, Testausschnitte aus Fabians Dateien.
 
-### Phase 1 – MVP: statische Vorschau
-- `.gcode` und `.gcode.3mf` laden, parsen, als Linien pro Layer anzeigen.
-- Layer-Slider, Farbe nach Filament (aus Metadaten).
-- Druckerauswahl mit Bauraum-Box.
+### Phase 1 – Laden und Vorschau ✅
+`.gcode` und `.gcode.3mf`, Plattenauswahl, Schichtbereich, Z-Schnitt, Farbmodi.
 
-### Phase 2 – Animation
-- Motion-Planner mit Zeitstempeln.
-- Animierter Druckkopf, Play/Pause, Tempo-Regler, Zeitanzeige vs. M73-Schätzung.
-- Kinematik je Drucker: A1 Bett bewegt sich in Y, CoreXY-Bett fährt in Z.
+### Phase 2 – Animation ✅
+Bewegungsplaner mit Zeitstempeln, Kopf und Bett bewegen sich wie am echten Drucker (A1: Bett in Y; CoreXY: Bett in Z), Tempo 0,25× bis 10000×, Einzelschritt je Bewegung oder Schicht, Positionsanzeige, aktuelle G-Code-Zeile.
 
-### Phase 3 – Bambu-Spezialitäten
-- H2D/X2D: zwei Düsen, aktive Düse hervorgehoben, Wechselbewegung animiert, Wechselzeiten, Prime Tower (H2D).
-- Erstes Laden des Filaments zu Druckbeginn kurz animieren.
-- AMS-Farbwechsel (Schneiden, Spülen, Auswurf) nur als niedrige Priorität, da Fabian sie nicht nutzt.
-- Start-Sequenz (Leveling, Vibrationstest) zusammenfassbar oder überspringbar.
+### Phase 3 – Bambu-Spezialitäten ✅
+Zwei Düsen bei H2D/X2D mit Wechselzeit, inaktive Düse angehoben, Bereich je Düse, Prime Tower, Vorbereitungszeit aus dem Header. AMS-Farbwechsel nur als Zeit, da nicht genutzt.
 
-### Phase 4 – Analyse-Funktionen
-- Farbmodi: Feature, Geschwindigkeit, Volumenfluss (mm³/s, Warnung bei Überschreitung je Filament).
-- Kollisions-/Bauraumprüfung, besonders pro Düse beim H2D/X2D.
-- Statistik: Filamentverbrauch je Farbe, Spülabfall, Anteil Fahrten/Extrusion.
-- Optional: Anbindung an `filamentbestand` (Ist genug Filament da?).
+### Phase 4 – Analyse ✅
+Kollisionsprüfung mit Kopfmodell (siehe oben), Ereignisliste mit Sprung zur Stelle, Markierungen im Modell und in der Zeitleiste, Statistik je Filament.
 
-### Phase 5 – Realistische Drucker und Feinschliff
-- Detaillierte Druckermodelle laut Abschnitt 2.4 (in Phase 2 zuerst Platzhalter-Geometrie), PBR-Licht, Kamera-Presets.
-- Video-Export der Animation (MediaRecorder / WebCodecs).
-- PWA / Tauri-Desktop-Build.
-
-### Spätere Erweiterung
-- **Elegoo Gigas** (Projektziel): eigenes Profil, Klipper/Marlin-Dialekt statt Bambu-Marker. Durch die Profil-Architektur ohne Umbau ergänzbar.
+### Phase 5 – Feinschliff (offen)
+- Echte Maße des Druckkopfs je Drucker nachmessen und als Standard eintragen.
+- Detailliertere Kopfmodelle (heute vereinfachte Körper plus freies Hotend-Modell).
+- Video-Export, Volumenfluss-Warnung je Filament.
+- Elegoo Gigas als eigenes Profil.
 
 ---
 
-## 5. Repo-Struktur (Vorschlag)
+## 5. Repo-Struktur
 
 ```
 printsimulation/
 ├─ docs/PLAN.md
+├─ scripts/        (make-fixtures.mjs, make-demos.mjs)
 ├─ src/
-│  ├─ loader/      (gcode, 3mf, metadata)
-│  ├─ parser/      (tokenizer, state, arcs, bambu-markers)
-│  ├─ planner/     (trapezoid, junction)
-│  ├─ profiles/    (a1.json, x1c.json, h2d.json, x2d.json)
-│  ├─ render/      (scene, extrusion, printer-models)
-│  ├─ anim/        (timeline, kinematics)
-│  ├─ ui/
-│  └─ workers/
-├─ test/fixtures/  (kleine echte Bambu-Dateien)
-└─ public/models/  (Druckermodelle)
+│  ├─ gcode/       (parser, types)
+│  ├─ loader/      (config, threemf)
+│  ├─ profiles/    (A1, X1C, H2D, X2D)
+│  ├─ sim/         (planner, headModel, collision, Tests)
+│  ├─ render/      (machine, beads, colors)
+│  ├─ worker/      (simWorker, protocol)
+│  └─ main.ts
+├─ test/fixtures/  (kurze Ausschnitte aus echten Dateien)
+└─ public/         (models/, examples/)
 ```
 
 ---

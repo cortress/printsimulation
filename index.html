@@ -4,20 +4,109 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Print Simulation</title>
-    
+    <meta name="description" content="G-Code-Simulation für Bambu-Lab-Drucker mit Kollisionsprüfung, auch für Non-Planar-Druck." />
   </head>
   <body>
     <header class="bar">
       <h1>Print Simulation</h1>
-      <label>
-        Drucker
-        <select id="printer"></select>
-      </label>
+      <div class="bar-actions">
+        <label class="btn primary" title="G-Code oder .gcode.3mf öffnen">
+          Datei öffnen
+          <input id="file" type="file" accept=".gcode,.3mf,.gco,.txt" hidden />
+        </label>
+        <select id="demo" title="Beispieldateien">
+          <option value="">Beispiele …</option>
+        </select>
+        <select id="printer" title="Drucker (wird aus der Datei erkannt)"></select>
+      </div>
+      <span id="status" class="status"></span>
     </header>
+
     <main>
-      <div id="viewport"></div>
-      <aside id="info"></aside>
+      <section id="stage">
+        <div id="viewport"></div>
+        <div id="dro" class="overlay dro" hidden></div>
+        <div id="legend" class="overlay legend" hidden></div>
+        <div class="overlay cams">
+          <button data-cam="iso" title="Schräg von vorne">Iso</button>
+          <button data-cam="front" title="Wie die Kammerkamera">Vorne</button>
+          <button data-cam="top" title="Von oben">Oben</button>
+          <button data-cam="side" title="Von der Seite">Seite</button>
+          <button data-cam="nozzle" title="Nah an der Düse">Düse</button>
+          <label title="Kamera folgt der Düse"><input id="follow" type="checkbox" /> Folgen</label>
+        </div>
+        <div id="drop" class="drop">
+          <div>
+            <strong>G-Code oder .gcode.3mf hierher ziehen</strong>
+            <span>oder oben „Datei öffnen“ bzw. ein Beispiel wählen. Die Datei bleibt auf deinem Rechner.</span>
+          </div>
+        </div>
+        <div id="busy" class="busy" hidden>
+          <div class="busy-box">
+            <div id="busy-stage">Lade …</div>
+            <div class="progress"><div id="busy-bar"></div></div>
+          </div>
+        </div>
+        <div id="plates" class="modal" hidden>
+          <div class="modal-box">
+            <h2>Platte wählen</h2>
+            <div id="plate-list" class="plate-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <aside id="side">
+        <nav class="tabs">
+          <button data-tab="overview" class="active">Übersicht</button>
+          <button data-tab="events">Kollisionen <span id="event-badge" class="badge" hidden></span></button>
+          <button data-tab="gcode">G-Code</button>
+          <button data-tab="view">Ansicht</button>
+          <button data-tab="head">Kopfmodell</button>
+        </nav>
+        <div class="tab-body">
+          <section data-panel="overview" id="overview"><p class="muted">Noch keine Datei geladen.</p></section>
+          <section data-panel="events" id="events" hidden></section>
+          <section data-panel="gcode" hidden><pre id="gcode" class="gcode"></pre></section>
+          <section data-panel="view" id="view" hidden>
+            <label>Farbe nach <select id="color-mode"></select></label>
+            <label><input type="checkbox" id="show-machine" checked /> Drucker anzeigen</label>
+            <label><input type="checkbox" id="show-enclosure" checked /> Gehäuse (Glas)</label>
+            <label><input type="checkbox" id="show-envelope" /> Kollisionskörper anzeigen</label>
+            <label><input type="checkbox" id="show-travel" /> Fahrwege anzeigen</label>
+            <label><input type="checkbox" id="show-preview" checked /> Nächste Bahnen vorab zeigen</label>
+            <label><input type="checkbox" id="show-markers" checked /> Kollisionsstellen markieren</label>
+            <fieldset>
+              <legend>Schichten</legend>
+              <label>von <input type="number" id="layer-min" min="0" value="0" /></label>
+              <label>bis <input type="number" id="layer-max" min="0" value="0" /></label>
+              <button id="layer-reset" type="button">Alle</button>
+            </fieldset>
+            <fieldset>
+              <legend>Z-Schnitt (mm)</legend>
+              <input type="range" id="zclip" min="0" max="300" step="0.1" value="300" />
+              <span id="zclip-value"></span>
+            </fieldset>
+          </section>
+          <section data-panel="head" id="head" hidden></section>
+        </div>
+      </aside>
     </main>
+
+    <footer class="player">
+      <div class="controls">
+        <button id="b-start" title="Zum Anfang (Home)">⏮</button>
+        <button id="b-prev-layer" title="Schicht zurück (Bild ↑)">⇞</button>
+        <button id="b-prev" title="Bewegung zurück (←)">◀︎</button>
+        <button id="b-play" class="play" title="Abspielen / Pause (Leertaste)">▶</button>
+        <button id="b-next" title="Bewegung vor (→)">▶︎</button>
+        <button id="b-next-layer" title="Schicht vor (Bild ↓)">⇟</button>
+        <button id="b-end" title="Zum Ende (Ende)">⏭</button>
+        <button id="b-next-event" title="Nächste Kollision (K)">⚠ nächste</button>
+        <select id="speed" title="Abspieltempo"></select>
+      </div>
+      <canvas id="timeline" height="34"></canvas>
+      <div id="time" class="time">0:00:00 / 0:00:00</div>
+    </footer>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

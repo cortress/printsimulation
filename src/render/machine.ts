@@ -1,0 +1,318 @@
+import * as THREE from 'three';
+import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
+import type { PrinterProfile } from '../profiles/types';
+import { partsForNozzle, type HeadModel } from '../sim/headModel';
+
+const BASE = import.meta.env.BASE_URL;
+
+const mat = {
+  frame: new THREE.MeshStandardMaterial({ color: 0x2b2f36, metalness: 0.4, roughness: 0.6 }),
+  frameLight: new THREE.MeshStandardMaterial({ color: 0xd9dce1, metalness: 0.2, roughness: 0.5 }),
+  glass: new THREE.MeshPhysicalMaterial({
+    color: 0x9fb4c8,
+    metalness: 0,
+    roughness: 0.05,
+    transparent: true,
+    opacity: 0.12,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  }),
+  bed: new THREE.MeshStandardMaterial({ color: 0x3a3a3c, metalness: 0.6, roughness: 0.45 }),
+  plate: new THREE.MeshStandardMaterial({ color: 0xb08a3c, metalness: 0.35, roughness: 0.75 }),
+  rod: new THREE.MeshStandardMaterial({ color: 0x15171a, metalness: 0.3, roughness: 0.35 }),
+  rail: new THREE.MeshStandardMaterial({ color: 0x9ea4ab, metalness: 0.8, roughness: 0.3 }),
+  head: new THREE.MeshStandardMaterial({ color: 0x2f3237, metalness: 0.2, roughness: 0.55 }),
+  headLight: new THREE.MeshStandardMaterial({ color: 0xe8e9eb, metalness: 0.1, roughness: 0.5 }),
+  accent: new THREE.MeshStandardMaterial({ color: 0x00ae42, metalness: 0.1, roughness: 0.5 }),
+  heater: new THREE.MeshStandardMaterial({ color: 0xc8ccd2, metalness: 0.85, roughness: 0.3 }),
+  sock: new THREE.MeshStandardMaterial({ color: 0x1b1b1d, metalness: 0, roughness: 0.9 }),
+  nozzle: new THREE.MeshStandardMaterial({ color: 0xc9a227, metalness: 0.9, roughness: 0.25 }),
+  envelope: new THREE.MeshBasicMaterial({ color: 0xff3b30, transparent: true, opacity: 0.18, depthWrite: false }),
+  envelopeEdge: new THREE.LineBasicMaterial({ color: 0xff3b30, transparent: true, opacity: 0.7 }),
+};
+
+function box(w: number, d: number, h: number, m: THREE.Material, x = 0, y = 0, z = 0): THREE.Mesh {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, d, h), m);
+  mesh.position.set(x, y, z);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+function cylZ(r: number, h: number, m: THREE.Material, x = 0, y = 0, z = 0): THREE.Mesh {
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 24), m);
+  mesh.rotation.x = Math.PI / 2;
+  mesh.position.set(x, y, z);
+  return mesh;
+}
+
+function rodX(len: number, r: number, m: THREE.Material, x: number, y: number, z: number): THREE.Mesh {
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 16), m);
+  mesh.rotation.z = Math.PI / 2;
+  mesh.position.set(x, y, z);
+  return mesh;
+}
+
+const stlCache = new Map<string, Promise<THREE.BufferGeometry | null>>();
+function loadStl(name: string): Promise<THREE.BufferGeometry | null> {
+  if (!stlCache.has(name)) {
+    stlCache.set(
+      name,
+      new STLLoader()
+        .loadAsync(`${BASE}models/${name}`)
+        .then((g) => {
+          g.computeVertexNormals();
+          return g;
+        })
+        .catch(() => null),
+    );
+  }
+  return stlCache.get(name)!;
+}
+
+/**
+ * Drucker als 3D-Modell in Druckkoordinaten (mm, Z nach oben). Bauteile, die sich bewegen,
+ * sind eigene Gruppen; `update()` setzt sie passend zur Düsenposition.
+ */
+export class Machine {
+  readonly root = new THREE.Group();
+  /** bewegt sich mit dem Bett; Druckteil und Bahnen hängen hier dran */
+  readonly bedCarrier = new THREE.Group();
+  readonly toolhead = new THREE.Group();
+  readonly gantry = new THREE.Group();
+  readonly frame = new THREE.Group();
+  readonly enclosure = new THREE.Group();
+  readonly envelope = new THREE.Group();
+  readonly nozzles: THREE.Group[] = [];
+  readonly profile: PrinterProfile;
+  private head: HeadModel;
+  /** Y-Position der Düse beim A1 (Kopf bleibt in Y stehen, das Bett fährt) */
+  private readonly y0: number;
+
+  constructor(profile: PrinterProfile, head: HeadModel) {
+    this.profile = profile;
+    this.head = head;
+    this.y0 = profile.buildVolume.y / 2;
+    this.root.rotation.x = -Math.PI / 2; // Druck-Z → three-Y
+    this.root.add(this.frame, this.enclosure, this.bedCarrier, this.gantry, this.toolhead);
+    this.toolhead.add(this.envelope);
+    this.buildFrame();
+    this.buildBed();
+    this.buildGantry();
+    this.buildToolhead();
+    this.buildEnvelope(0);
+  }
+
+  private buildFrame() {
+    const { x: X, y: Y, z: Z } = this.profile.buildVolume;
+    const f = this.frame;
+    if (this.profile.kinematics === 'bedslinger') {
+      // A1: Grundplatte, Y-Schiene, zwei Z-Säulen und Querträger oben
+      const baseZ = -38;
+      f.add(box(X + 140, Y + 200, 30, mat.frameLight, X / 2, this.y0, baseZ));
+      f.add(box(30, Y + 180, 8, mat.rail, X / 2, this.y0, baseZ + 19));
+      const ty = this.y0 + this.head.gantry.dy;
+      for (const sx of [-45, X + 45]) {
+        f.add(box(34, 40, Z + 120, mat.frameLight, sx, ty, baseZ + (Z + 120) / 2));
+        f.add(cylZ(4, Z + 100, mat.rail, sx + (sx < 0 ? 12 : -12), ty - 12, baseZ + (Z + 100) / 2));
+      }
+      f.add(box(X + 124, 40, 26, mat.frameLight, X / 2, ty, baseZ + Z + 120));
+      // Bildschirm vorne rechts
+      f.add(box(60, 8, 45, mat.head, X + 40, this.y0 - Y / 2 - 90, baseZ + 30));
+    } else {
+      const zMin = -Z - 60;
+      const zMax = this.head.gantry.zBottom + 120;
+      const x0 = -45,
+        x1 = X + 45,
+        y0 = -60,
+        y1 = Y + 70;
+      const H = zMax - zMin;
+      const cz = (zMin + zMax) / 2;
+      // Eckpfosten und Rahmen
+      for (const [px, py] of [
+        [x0, y0],
+        [x1, y0],
+        [x0, y1],
+        [x1, y1],
+      ])
+        f.add(box(14, 14, H, mat.frame, px, py, cz));
+      for (const pz of [zMin, zMax]) {
+        f.add(box(x1 - x0 + 14, 14, 14, mat.frame, (x0 + x1) / 2, y0, pz));
+        f.add(box(x1 - x0 + 14, 14, 14, mat.frame, (x0 + x1) / 2, y1, pz));
+        f.add(box(14, y1 - y0, 14, mat.frame, x0, (y0 + y1) / 2, pz));
+        f.add(box(14, y1 - y0, 14, mat.frame, x1, (y0 + y1) / 2, pz));
+      }
+      // Bodenplatte
+      f.add(box(x1 - x0 + 14, y1 - y0 + 14, 6, mat.frame, (x0 + x1) / 2, (y0 + y1) / 2, zMin - 10));
+      // Z-Spindeln
+      for (const [px, py] of [
+        [x0 + 30, y0 + 40],
+        [x1 - 30, y0 + 40],
+        [(x0 + x1) / 2, y1 - 20],
+      ])
+        f.add(cylZ(4, H - 20, mat.rail, px, py, cz));
+      // Gehäuse: Seiten, Rückwand, Glastür vorne und Glasdeckel
+      const e = this.enclosure;
+      const side = (w: number, h: number) => new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat.glass);
+      const front = side(x1 - x0, H);
+      front.rotation.x = Math.PI / 2;
+      front.position.set((x0 + x1) / 2, y0 - 7, cz);
+      const back = front.clone();
+      back.position.y = y1 + 7;
+      const left = side(y1 - y0, H);
+      left.rotation.set(Math.PI / 2, Math.PI / 2, 0);
+      left.position.set(x0 - 7, (y0 + y1) / 2, cz);
+      const right = left.clone();
+      right.position.x = x1 + 7;
+      const top = side(x1 - x0, y1 - y0);
+      top.position.set((x0 + x1) / 2, (y0 + y1) / 2, zMax + 7);
+      e.add(front, back, left, right, top);
+    }
+  }
+
+  private buildBed() {
+    const { x: X, y: Y } = this.profile.buildVolume;
+    const c = this.bedCarrier;
+    // Heizbett unter der Druckplatte
+    c.add(box(X + 14, Y + 20, 7, mat.bed, X / 2, Y / 2, -4.2));
+    const plate = box(X + 2, Y + 4, 0.6, mat.plate, X / 2, Y / 2, -0.3);
+    plate.receiveShadow = true;
+    c.add(plate);
+    // Raster 10 mm als Orientierung
+    const lines: number[] = [];
+    for (let x = 0; x <= X + 1e-6; x += 10) lines.push(x, 0, 0.02, x, Y, 0.02);
+    for (let y = 0; y <= Y + 1e-6; y += 10) lines.push(0, y, 0.02, X, y, 0.02);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(lines, 3));
+    c.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.12 })));
+    // Offizielle Bambu-Bettkontur (AGPL, aus Bambu Studio)
+    const stl = this.profile.id === 'h2d' ? 'bbl-3dp-H2D.stl' : 'bbl-3dp-X1.stl';
+    loadStl(stl).then((geo) => {
+      if (!geo) return;
+      const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x1d1f22, metalness: 0.3, roughness: 0.7 }));
+      m.position.z = -0.62;
+      m.receiveShadow = true;
+      c.add(m);
+    });
+  }
+
+  private buildGantry() {
+    const { x: X } = this.profile.buildVolume;
+    const g = this.gantry;
+    const { dy, zBottom } = this.head.gantry;
+    const len = X + 120;
+    // X-Achse: zwei Stangen/Schiene auf Höhe `zBottom` über der Düse, `dy` hinter der Düse
+    g.add(rodX(len, 5, mat.rod, X / 2, dy - 4, zBottom + 6));
+    g.add(rodX(len, 5, mat.rod, X / 2, dy + 6, zBottom + 18));
+    if (this.profile.kinematics === 'corexy') {
+      // Y-Schlitten links und rechts
+      g.add(box(30, 40, 30, mat.frame, -50, dy, zBottom + 12));
+      g.add(box(30, 40, 30, mat.frame, X + 50, dy, zBottom + 12));
+    } else {
+      g.add(box(len, 22, 30, mat.frameLight, X / 2, dy + 14, zBottom + 20));
+    }
+  }
+
+  private buildToolhead() {
+    const t = this.toolhead;
+    const head = this.head;
+    const body = head.parts.find((p) => p.name === 'Druckkopf');
+    const heater = head.parts.find((p) => p.name === 'Heizblock');
+    const nozzleH = head.parts.find((p) => p.name === 'Düse')?.zTop ?? 4;
+    const spacing = head.dual?.spacing ?? 0;
+    const light = this.profile.id === 'h2d' || this.profile.id === 'a1';
+    if (body) {
+      const bodyH = body.zTop - body.zBottom;
+      const cx = spacing / 2;
+      t.add(box(body.sx, body.sy, bodyH, light ? mat.headLight : mat.head, cx, body.cy, body.zBottom + bodyH / 2));
+      // Frontabdeckung mit Akzentstreifen
+      t.add(box(body.sx * 0.7, 2, 4, mat.accent, cx, body.cy - body.sy / 2 - 0.8, body.zBottom + bodyH * 0.6));
+      // Bauteillüfter-Kanal links
+      t.add(box(14, body.sy * 0.6, 10, mat.head, cx - body.sx / 2 - 6, body.cy, body.zBottom + 6));
+    }
+    const nozzleCount = head.dual ? 2 : 1;
+    for (let k = 0; k < nozzleCount; k++) {
+      const n = new THREE.Group();
+      n.position.x = k * spacing;
+      if (heater) {
+        const hh = 10;
+        n.add(box(heater.sx, heater.sy, hh, mat.heater, 0, 0, heater.zBottom + hh / 2 + 1.5));
+        n.add(box(heater.sx + 2, heater.sy + 2, 2, mat.sock, 0, 0, heater.zBottom + 1));
+      }
+      // Düse: Bambu-Hotend-Kontur, sonst einfacher Kegel
+      const fallback = new THREE.Mesh(new THREE.CylinderGeometry(2, 0.6, nozzleH, 20), mat.nozzle);
+      fallback.rotation.x = Math.PI / 2;
+      fallback.position.z = nozzleH / 2;
+      n.add(fallback);
+      loadStl('bbl-3dp-hotend.stl').then((geo) => {
+        if (!geo) return;
+        n.remove(fallback);
+        n.add(new THREE.Mesh(geo, mat.nozzle));
+      });
+      this.nozzles.push(n);
+      t.add(n);
+    }
+  }
+
+  /** Kollisionskörper als halbtransparente Hülle (zum Prüfen der Annahmen) */
+  buildEnvelope(active: number) {
+    this.envelope.clear();
+    for (const p of partsForNozzle(this.head, active)) {
+      if (p.name === 'Düsenspitze') continue;
+      const h = Math.max(0.5, p.zTop - p.zBottom);
+      const geo =
+        p.kind === 'box'
+          ? new THREE.BoxGeometry(p.sx, p.sy, h)
+          : new THREE.CylinderGeometry(p.sx, p.kind === 'cone' ? (p.r0 ?? p.sx) : p.sx, h, 24);
+      const m = new THREE.Mesh(geo, mat.envelope);
+      if (p.kind !== 'box') m.rotation.x = Math.PI / 2;
+      m.position.set(p.cx, p.cy, p.zBottom + h / 2);
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), mat.envelopeEdge);
+      edges.position.copy(m.position);
+      edges.rotation.copy(m.rotation);
+      this.envelope.add(m, edges);
+    }
+    const g = this.head.gantry;
+    const band = box(this.profile.buildVolume.x * 2.2, g.halfWidth * 2, 3, mat.envelope, 0, g.dy, g.zBottom + 1.5);
+    this.envelope.add(band);
+    this.envelope.userData.active = active;
+  }
+
+  setHead(head: HeadModel, active: number) {
+    this.head = head;
+    this.buildEnvelope(active);
+  }
+
+  /**
+   * Setzt alle beweglichen Teile so, dass die aktive Düsenspitze am Druckpunkt (x, y, z) steht.
+   */
+  update(x: number, y: number, z: number, active: number) {
+    const spacing = this.head.dual?.spacing ?? 0;
+    const lift = this.head.dual?.lift ?? 0;
+    // Kopfgruppe bezieht sich auf die linke Düse; bei aktiver rechter Düse verschiebt sich alles
+    const ox = active === 1 ? -spacing : 0;
+    if (this.profile.kinematics === 'bedslinger') {
+      this.bedCarrier.position.set(0, this.y0 - y, 0);
+      this.toolhead.position.set(x + ox, this.y0, z);
+      this.gantry.position.set(0, this.y0, z);
+    } else {
+      this.bedCarrier.position.set(0, 0, -z);
+      this.toolhead.position.set(x + ox, y, 0);
+      this.gantry.position.set(0, y, 0);
+    }
+    // inaktive Düse angehoben
+    this.nozzles.forEach((n, k) => {
+      n.position.z = k === active ? 0 : lift;
+    });
+    this.envelope.position.x = -ox;
+    if (this.envelope.userData.active !== active) this.buildEnvelope(active);
+  }
+
+  /** Weltposition der Düsenspitze (für die Kamera-Verfolgung) */
+  nozzleWorld(target: THREE.Vector3): THREE.Vector3 {
+    this.toolhead.updateWorldMatrix(true, false);
+    const active = (this.envelope.userData.active as number) ?? 0;
+    const local = new THREE.Vector3(active === 1 ? this.head.dual?.spacing ?? 0 : 0, 0, 0);
+    return target.copy(local).applyMatrix4(this.toolhead.matrixWorld);
+  }
+}

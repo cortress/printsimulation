@@ -243,3 +243,19 @@ export function moveAtTime(t: Float64Array, time: number): number {
   }
   return lo;
 }
+
+/** Momentane Geschwindigkeit (mm/s) innerhalb einer Bewegung nach `dt` Sekunden */
+export function speedAt(plan: Plan, i: number, dt: number): number {
+  const dur = plan.t[i + 1] - plan.t[i];
+  if (dur <= 0 || plan.len[i] <= 0) return 0;
+  const a = plan.acc[i],
+    v0 = plan.vEntry[i],
+    vc = plan.vCruise[i],
+    v1 = plan.vExit[i];
+  const tAcc = Math.max(0, (vc - v0) / a);
+  const tDec = Math.max(0, (vc - v1) / a);
+  const tCruise = Math.max(0, dur - tAcc - tDec);
+  if (dt < tAcc) return v0 + a * dt;
+  if (dt < tAcc + tCruise) return vc;
+  return Math.max(v1, vc - a * (dt - tAcc - tCruise));
+}

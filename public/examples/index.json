@@ -1,0 +1,18 @@
+[
+  {
+    "file": "nonplanar-welle-x1c.gcode",
+    "title": "Non-Planar: wellige Oberfläche (X1C)"
+  },
+  {
+    "file": "nonplanar-steil-x1c.gcode",
+    "title": "Non-Planar: zu steile Flanken (X1C)"
+  },
+  {
+    "file": "kollision-wand-x1c.gcode",
+    "title": "Kollision: Teil neben hoher Wand (X1C)"
+  },
+  {
+    "file": "zwei-duesen-h2d.gcode",
+    "title": "Zwei Düsen mit Wechsel (H2D)"
+  }
+]

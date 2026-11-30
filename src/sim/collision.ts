@@ -306,7 +306,8 @@ export function runCollisionCheck(
         const idx = jj * hm.nx + ii;
         const H = b.cells[q + 2];
         const v = hm.h[idx];
-        if (v > pz + H - tol) {
+        // Nahe der Spitze (Düsenkegel) gilt die Toleranz als erlaubte Berührung, darüber als Sicherheitsabstand.
+        if (v > pz + H + (H < 2 ? tol : -tol)) {
           if (H < 2 && hm.owner[idx] >= recentStart) continue;
           const part = k.parts[b.cells[q + 3]];
           report('collision', part.name, part.severity, i, px, py, pz, v - (pz + H));
