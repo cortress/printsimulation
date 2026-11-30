@@ -162,18 +162,21 @@ export class Machine {
       // Gehäuse: Seiten, Rückwand, Glastür vorne und Glasdeckel
       const e = this.enclosure;
       const side = (w: number, h: number) => new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat.glass);
-      const front = side(x1 - x0, H);
+      // Scheiben 4 mm vor den Außenflächen des Rahmens (Pfosten 14 mm), sonst flackern sie mit dem Rahmen
+      const off = 7 + 4;
+      const front = side(x1 - x0 + 14, H + 14);
       front.rotation.x = Math.PI / 2;
-      front.position.set((x0 + x1) / 2, y0 - 7, cz);
+      front.position.set((x0 + x1) / 2, y0 - off, cz);
       const back = front.clone();
-      back.position.y = y1 + 7;
-      const left = side(y1 - y0, H);
+      back.position.y = y1 + off;
+      const left = side(y1 - y0 + 14, H + 14);
       left.rotation.set(Math.PI / 2, Math.PI / 2, 0);
-      left.position.set(x0 - 7, (y0 + y1) / 2, cz);
+      left.position.set(x0 - off, (y0 + y1) / 2, cz);
       const right = left.clone();
-      right.position.x = x1 + 7;
-      const top = side(x1 - x0, y1 - y0);
-      top.position.set((x0 + x1) / 2, (y0 + y1) / 2, zMax + 7);
+      right.position.x = x1 + off;
+      const top = side(x1 - x0 + 14, y1 - y0 + 14);
+      top.position.set((x0 + x1) / 2, (y0 + y1) / 2, zMax + off);
+      for (const g of [front, back, left, right, top]) g.renderOrder = 5;
       e.add(front, back, left, right, top);
     }
   }

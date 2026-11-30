@@ -33,10 +33,24 @@ scene.add(new THREE.HemisphereLight(0xffffff, 0x3a3f47, 0.9));
 const sun = new THREE.DirectionalLight(0xffffff, 1.4);
 sun.position.set(300, 600, 400);
 scene.add(sun);
-const dark = window.matchMedia('(prefers-color-scheme: dark)');
-const applyBg = () => (scene.background = new THREE.Color(dark.matches ? 0x15181d : 0xe9ecf0));
+// Hell/dunkel: Standard dunkel, Wahl wird gemerkt
+const isLight = () => document.documentElement.dataset.theme === 'light';
+const applyBg = () => {
+  scene.background = new THREE.Color(isLight() ? 0xf6f6f6 : 0x121214);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', isLight() ? '#ececec' : '#0b0b0c');
+};
 applyBg();
-dark.addEventListener('change', applyBg);
+document.getElementById('theme')!.onclick = () => {
+  const next = isLight() ? 'dark' : 'light';
+  document.documentElement.dataset.theme = next;
+  try {
+    localStorage.setItem('theme', next);
+  } catch {
+    /* ohne Speicher einfach nicht merken */
+  }
+  applyBg();
+  drawTimeline();
+};
 
 // ---------- Zustand ----------
 let profile: PrinterProfile = profileById('x1c')!;
@@ -580,10 +594,10 @@ function drawTimeline() {
     h = tl.height;
   g.clearRect(0, 0, w, h);
   const x = (time / (sim.plan.totalTime || 1)) * w;
-  g.fillStyle = 'rgba(0,174,66,0.18)';
+  g.fillStyle = 'rgba(108,192,74,0.2)';
   g.fillRect(0, 0, x, h);
   g.drawImage(tlStatic, 0, 0);
-  g.fillStyle = '#00ae42';
+  g.fillStyle = '#6cc04a';
   g.fillRect(x - 1, 0, 3, h);
 }
 
