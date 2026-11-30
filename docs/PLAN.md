@@ -98,6 +98,7 @@ Ziel (Fabian): Drucker so originalgetreu wie möglich zeigen.
   - H2D/X2D: Düsenwechsel sichtbar animiert (aktive Düse senkt sich ab bzw. wird angehoben ⚠️ Mechanik an Videos prüfen).
   - AMS-Wechsel: Schneidbewegung, Fahrt zum Auswurf, „Poop“ als kleines Objekt.
 - **Kamera-Presets:** Frontansicht wie die Kammerkamera, Draufsicht, Nahaufnahme an der Düse (folgt dem Kopf), freie Orbit-Kamera.
+- **Gefundene Modelle (Recherche 2026-11-30):** siehe Abschnitt 2.6.
 - **Fallback:** Wenn ein Modell fehlt, einfache Platzhalter-Geometrie aus den Profilmaßen, damit die Simulation immer läuft.
 
 ### 2.5 Testdateien
@@ -108,6 +109,39 @@ Fabian liefert Testdateien. Gewünscht je Drucker:
 - optional ein großes Teil (> 50 MB G-Code) für den Leistungstest.
 
 Ablage: kleine Dateien (< 5 MB) in `test/fixtures/<drucker>/`, große nur lokal oder als Release-Asset, nicht in GitHub Pages.
+
+### 2.6 Gefundene 3D-Modelle und Lizenzen
+Fabian hat keine eigenen Modelle, daher werden frei lizenzierte genutzt. Die Seite ist öffentlich, also zählt nur, was die Lizenz zum Weitergeben erlaubt.
+
+**Offizielle Teile aus Bambu Studio (AGPL-3.0):** Das Open-Source-Repo [bambulab/BambuStudio](https://github.com/bambulab/BambuStudio) enthält unter `resources/profiles/BBL/` echte Geometrie von Bambu:
+| Datei | Verwendet für |
+|---|---|
+| `bbl-3dp-X1.stl` | Bauplatte A1, X1C, X2D |
+| `bbl-3dp-H2D.stl` | Bauplatte H2D |
+| `bbl-3dp-hotend.stl` | Druckkopf/Hotend (ca. 640 KB) |
+| `bbl-3dp-logo.svg` | Bett-Textur |
+
+Dazu liefern die Profile unter `resources/profiles/BBL/machine/` die Modell-IDs für die Druckererkennung: A1 = `N2S`, X1C = `BL-P001`, H2D = `O1D`, X2D = `N6`.
+Folge: Wer AGPL-Dateien mit ausliefert, sollte das Repo selbst unter **AGPL-3.0** stellen (passt, da ohnehin öffentlich und nicht kommerziell).
+
+**Gehäuse und Mechanik (Community):**
+| Drucker | Modell | Lizenz | Bewertung |
+|---|---|---|---|
+| A1 | [Bambu Lab A1 model (Sketchfab, Rqdcu02)](https://sketchfab.com/3d-models/bambu-lab-a1-model-perfect-for-printing-637f0f07858049f3adc78ed4ab5aa3cd) | CC BY | ✅ nutzbar, aber einfach (ca. 4.200 Dreiecke) → als Basis, Details selbst ergänzen |
+| A1 | [Bambulab A1 CAD step model (MakerWorld, vajojajo)](https://makerworld.com/en/models/770920-bambulab-a1-cad-step-model) | Standard Digital File License | ❌ sehr detailliert (±0,2 mm, alle Endlagen), darf aber nicht weitergegeben werden. Nur als Maßreferenz oder Autor um Erlaubnis fragen |
+| A1 | [Bambu Lab A1 Full-Scale Printer (MakerWorld)](https://makerworld.com/en/models/149135) | eigene Bedingungen, Weitergabe verboten | ❌ |
+| X1C | [X1C CAD Model with AMS (MakerWorld, Kehali Woldemichael)](https://makerworld.com/en/models/1046061-x1c-cad-model-with-ams) | CC BY | ✅ maßstabsgetreu, Außenhülle und Rahmen detailliert, Innenraum lückenhaft, mit AMS. ⚠️ Baut auf einem GrabCAD-Modell auf, dessen Bedingungen vorher prüfen |
+| H2D | [H2C/D/S CAD Model (MakerWorld, Martin Rayleigh)](https://makerworld.com/en/models/2296542-h2c-d-s-cad-step-model) | CC BY-NC-SA | ⚠️ nur Gehäuse (Scheiben, Display, Rückwand), keine Mechanik, kein AMS. Nicht kommerziell erlaubt, Ableitungen müssen gleiche Lizenz tragen |
+| X2D | kein brauchbares Modell gefunden (Drucker ist neu) | – | Aus dem X1C-Modell ableiten (gleiche Bettgröße und gleiches Bett-STL) und nach Fotos und Maßen anpassen |
+
+Bambu selbst bietet keine offiziellen CAD-Modelle der Drucker an ([Forum-Thread](https://forum.bambulab.com/t/3d-cad-model-of-the-h2d-available/155678)).
+
+**Empfohlener Weg:**
+1. Bett und Hotend aus Bambu Studio übernehmen. Das sind die genauesten Teile und sie sind während der Simulation am meisten zu sehen.
+2. X1C: Community-Modell (CC BY) in Blender säubern, Teile trennen, als GLB exportieren. X2D davon ableiten.
+3. A1: einfaches CC-BY-Modell als Basis und Gantry, Z-Achse und Kopf selbst nach den Maßen nachbauen. Die Maße stammen aus dem Bauraum und eigenen Messungen, nicht aus der Datei mit Standardlizenz.
+4. H2D: Gehäuse aus dem CC-BY-NC-SA-Modell (die Seite bleibt nicht kommerziell), Innenmechanik selbst modellieren.
+5. Alle Quellen und Lizenzen in `public/models/CREDITS.md` eintragen.
 
 Druckererkennung: aus `printer_model` im Config-Block bzw. `slice_info.config`; Fallback: manuelle Auswahl.
 
@@ -217,8 +251,10 @@ Entschieden (2026-11-30):
 - Drucker so realistisch wie möglich darstellen.
 - Fabian liefert Testdateien.
 
+- Keine eigenen Druckermodelle vorhanden, frei lizenzierte nutzen (Recherche in 2.6).
+
 Offen:
-1. Gibt es schon 3D-Modelle der Drucker (eigene CAD-Daten, SolidWorks), oder sollen Community-Modelle gesucht werden?
+1. Repo unter AGPL-3.0 stellen (nötig für die Bambu-Studio-Dateien)?
 2. Soll die Anbindung an den Filamentbestand von Anfang an mitgedacht werden?
 3. Elegoo Gigas gleich im MVP oder später?
 
