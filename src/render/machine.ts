@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import type { PrinterProfile } from '../profiles/types';
 import { partsForNozzle, type HeadModel } from '../sim/headModel';
@@ -36,6 +37,13 @@ function box(w: number, d: number, h: number, m: THREE.Material, x = 0, y = 0, z
   mesh.position.set(x, y, z);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
+  return mesh;
+}
+
+function roundedBox(w: number, d: number, h: number, r: number, m: THREE.Material, x = 0, y = 0, z = 0): THREE.Mesh {
+  const mesh = new THREE.Mesh(new RoundedBoxGeometry(w, d, h, 3, Math.min(r, w / 2, d / 2, h / 2)), m);
+  mesh.position.set(x, y, z);
+  mesh.castShadow = true;
   return mesh;
 }
 
@@ -217,7 +225,7 @@ export class Machine {
     const t = this.toolhead;
     const head = this.head;
     const body = head.parts.find((p) => p.name === 'Druckkopf');
-    const heater = head.parts.find((p) => p.name === 'Heizblock');
+    const heater = head.parts.find((p) => p.name.startsWith('Heizblock'));
     const nozzleH = head.parts.find((p) => p.name === 'Düse')?.zTop ?? 4;
     const spacing = head.dual?.spacing ?? 0;
     const light = this.profile.id === 'h2d' || this.profile.id === 'a1';
@@ -235,20 +243,34 @@ export class Machine {
       const n = new THREE.Group();
       n.position.x = k * spacing;
       if (heater) {
-        const hh = 10;
-        n.add(box(heater.sx, heater.sy, hh, mat.heater, 0, 0, heater.zBottom + hh / 2 + 1.5));
-        n.add(box(heater.sx + 2, heater.sy + 2, 2, mat.sock, 0, 0, heater.zBottom + 1));
+        // Heizblock mit Silikonsocke in den Maßen des Kollisionsmodells
+        const hh = heater.zTop - heater.zBottom;
+        if (heater.kind === 'cyl') {
+          const sock = new THREE.Mesh(new THREE.CylinderGeometry(heater.sx, heater.sx, hh, 32), mat.sock);
+          sock.rotation.x = Math.PI / 2;
+          sock.position.z = heater.zBottom + hh / 2;
+          n.add(sock);
+        } else {
+          n.add(roundedBox(heater.sx, heater.sy, hh, 2, mat.sock, 0, 0, heater.zBottom + hh / 2));
+        }
+        // Metall des Heizblocks schaut oben heraus
+        n.add(box(heater.kind === 'cyl' ? heater.sx * 1.2 : heater.sx * 0.6, heater.kind === 'cyl' ? heater.sx * 1.2 : heater.sy * 0.6, 3, mat.heater, 0, 0, heater.zTop + 1.5));
       }
-      // Düse: Bambu-Hotend-Kontur, sonst einfacher Kegel
-      const fallback = new THREE.Mesh(new THREE.CylinderGeometry(2, 0.6, nozzleH, 20), mat.nozzle);
-      fallback.rotation.x = Math.PI / 2;
-      fallback.position.z = nozzleH / 2;
-      n.add(fallback);
-      loadStl('bbl-3dp-hotend.stl').then((geo) => {
-        if (!geo) return;
-        n.remove(fallback);
-        n.add(new THREE.Mesh(geo, mat.nozzle));
-      });
+      // Düse als Drehkörper: flache Spitze, 45°-Kegel, Zylinder bis zur Socke
+      const tip = head.parts.find((p) => p.name === 'Düsenspitze');
+      const cone = head.parts.find((p) => p.name === 'Düse');
+      const r0 = tip?.sx ?? 0.75;
+      const r1 = cone?.sx ?? 2;
+      const prof = [
+        new THREE.Vector2(0.2, 0),
+        new THREE.Vector2(r0, 0),
+        new THREE.Vector2(r1, Math.min(nozzleH, r1 - r0)),
+        new THREE.Vector2(r1, nozzleH + 0.5),
+        new THREE.Vector2(0.2, nozzleH + 0.5),
+      ];
+      const lathe = new THREE.Mesh(new THREE.LatheGeometry(prof, 32), mat.nozzle);
+      lathe.rotation.x = Math.PI / 2;
+      n.add(lathe);
       this.nozzles.push(n);
       t.add(n);
     }

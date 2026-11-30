@@ -118,7 +118,6 @@ Fabian hat keine eigenen Modelle, daher werden frei lizenzierte genutzt. Die Sei
 |---|---|
 | `bbl-3dp-X1.stl` | Bauplatte A1, X1C, X2D |
 | `bbl-3dp-H2D.stl` | Bauplatte H2D |
-| `bbl-3dp-hotend.stl` | Druckkopf/Hotend (ca. 640 KB) |
 | `bbl-3dp-logo.svg` | Bett-Textur |
 
 Dazu liefern die Profile unter `resources/profiles/BBL/machine/` die Modell-IDs für die Druckererkennung: A1 = `N2S`, X1C = `BL-P001`, H2D = `O1D`, X2D = `N6`.
@@ -205,12 +204,30 @@ Datei (.gcode / .gcode.3mf)
 
 ### Kollisionsprüfung (Kern für Non-Planar)
 - **Höhenkarte** des abgelegten Materials (Raster 0,25 mm): jede Extrusion trägt ihre Oberkante als Kapsel ein. Das ist für Non-Planar korrekt, weil Material nur von oben erreicht wird.
-- **Kopfmodell** relativ zur Düsenspitze: Düsenspitze (Ø 1,5 mm ⚠️), Düsenkegel 45° ⚠️, Heizblock ⚠️, Kopfgehäuse ⚠️, Gantry/X-Achse aus `extruder_clearance_height_to_rod` (echter Wert aus der Datei). Bei H2D/X2D zusätzlich die angehobene inaktive Düse.
+- **Kopfmodell** relativ zur Düsenspitze. Bei H2D/X2D zusätzlich die angehobene inaktive Düse.
+
+| Teil | A1 | X1C | H2D | X2D | Quelle |
+|---|---|---|---|---|---|
+| Düsenspitze bis Unterkante Socke (`nozzle_height`) | 4,76 mm | 4,2 mm | 4,0 mm | 4,0 mm | Bambu-Studio-Profil in der Datei |
+| Gantry-Unterkante (`extruder_clearance_height_to_rod`) | 25 mm | 34 mm | 47,4 mm | 32,8 mm | Bambu-Studio-Profil in der Datei |
+| Hotend-Länge | 47,3 mm | 47,3 mm | 49,2 mm | 49,2 mm | Bambu-Shop |
+| Heizblock mit Silikonsocke | Ø 16 × 12 mm ⚠️ | 20 × 13 × 11 mm ⚠️ | Ø 16 × 12 mm ⚠️ | Ø 16 × 12 mm ⚠️ | X1: Maße von Ersatz-Socken im Handel; A1/H2/X2D nach Fotos (H2D-Hotend basiert laut Bambu-Wiki auf dem A1-Hotend) |
+| Düsenspitze / Kegel | Ø 1,5 mm flach, 45° bis Ø 4 mm ⚠️ | gleich | gleich | gleich | nach Fotos, Bambu nennt keine Maße |
+| Kopfgehäuse | ⚠️ | ⚠️ | ⚠️ | ⚠️ | grobe Schätzung nach Fotos |
+
+Bambu veröffentlicht keine Maßzeichnungen von Hotend und Socke. Die ⚠️-Werte bitte mit dem Messschieber prüfen und im Reiter „Kopfmodell“ eintragen.
+
 - Das Kopfmodell wird in Höhenbänder gerastert. Je Bewegung wird alle 0,25 mm geprüft, ob Material über der Unterkante eines Kopfteils liegt. Grobe Blockmaxima überspringen leere Bereiche, deshalb kostet ein planarer Druck fast nichts.
 - **Ereignisarten:** Kopfteil trifft Material (kritisch je nach Teil), Düse fährt durch Material (Warnung, mehr als 0,2 mm), Düse unter dem Bett, außerhalb des Bereichs der Düse, über der Maximalhöhe.
 - **Eigene frische Bahn** (die letzten 4 mm) wird für Spitze und Kegel ignoriert, sonst würde jede Bahn mit sich selbst kollidieren.
 - Toleranzen, Raster und alle Kopfmaße sind in der App änderbar, die Prüfung läuft dann neu.
 - Grenzen: Material wird als starre Oberkante behandelt (kein Verformen, kein Schrumpfen). Kopfmaße außer Düsenhöhe und Gantry sind geschätzt, bitte am echten Drucker nachmessen.
+
+### Darstellung der Bahnen
+- Jede Extrusion wird als runde, gedrückte Bahn mit Kuppel-Enden gezeichnet, genau entlang des G-Code-Pfads (auch Non-Planar). Schichtrillen werden schattiert, Standardfarbe ist die echte Filamentfarbe.
+- Kuppel-Enden statt verlängerter Röhren: aufeinanderfolgende Bahnen haben keine deckungsgleichen Flächen mehr, das hat das Flackern verursacht. Zusätzlich passt sich die Nahebene der Kamera dem Abstand an.
+- Voxel wurden verworfen: bei 0,1 mm Auflösung wären es für ein 250-mm-Teil Milliarden Zellen, und Non-Planar-Oberflächen würden treppig.
+- Detailstufe „automatisch“: bis 600.000 Bahnen detailliert (10 Ecken), darüber schnell (4 Ecken). Gezeichnet wird nur bei Änderungen, bei langsamer Grafik sinkt die Auflösung automatisch.
 
 ### Beispieldateien
 `scripts/make-demos.mjs` erzeugt synthetische Dateien für die öffentliche Seite (keine Kundendaten): Non-Planar-Welle (keine Kollision), zu steile Non-Planar-Flanken (Heizblock trifft), Teil neben hoher Wand (Kopf trifft), H2D mit Düsenwechsel je Schicht. `src/sim/demos.test.ts` prüft diese Erwartungen.

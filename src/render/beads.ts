@@ -7,6 +7,7 @@ const vertexShader = /* glsl */ `
   attribute vec3 aColor;
   attribute float aLayer;
   attribute float aIndex;
+  attribute float aCap;
   uniform float uCut;
   uniform float uFrac;
   uniform float uMinLayer;
@@ -15,11 +16,10 @@ const vertexShader = /* glsl */ `
   varying vec3 vColor;
   varying vec3 vNormal;
   varying vec3 vView;
-  varying float vDim;
+  varying float vLow;
 
   void main() {
     vColor = aColor;
-    vDim = aLayer < uMinLayer ? 0.0 : 1.0;
     // Instanzen hinter dem Simulationszeitpunkt oder außerhalb des Layer-Filters verwerfen
     if (aIndex > uCut || aLayer > uMaxLayer || aLayer < uMinLayer || min(aStart.z, aEnd.z) > uZClip) {
       gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -37,12 +37,17 @@ const vertexShader = /* glsl */ `
     vec3 up = normalize(cross(side, dir));
     float w = aSize.x * 0.5;
     float h = aSize.y * 0.5;
-    // position.x = 0/1 entlang der Bahn, position.yz = Querschnitt (Raute, wirkt mit glatten Normalen rund)
-    vec3 p = mix(s, e, position.x)
-      + dir * (position.x * 2.0 - 1.0) * min(w * 0.6, len * 0.5 + w * 0.3)
-      + side * position.y * w
-      + up * (position.z * h - h);
-    vec3 n = normalize(side * position.y * h + up * position.z * w);
+    // Querschnitt: gedrückte Ellipse, Oberkante auf Düsenhöhe.
+    // Enden als Kuppel (aCap 0..1) statt verlängerter Röhre: aufeinanderfolgende Bahnen
+    // überlappen dadurch nie mit deckungsgleichen Flächen, das verhindert Flackern (Z-Fighting).
+    float sgn = position.x * 2.0 - 1.0;
+    float ring = sqrt(max(0.0, 1.0 - aCap * aCap));
+    vec3 center = mix(s, e, position.x) - up * h;
+    vec3 p = center + side * position.y * w * ring + up * position.z * h * ring + dir * sgn * aCap * w;
+    vec3 nr = side * position.y * h + up * position.z * w;
+    nr = length(nr) > 1e-6 ? normalize(nr) : vec3(0.0);
+    vec3 n = normalize(nr * ring + dir * sgn * aCap + vec3(0.0, 0.0, 1e-4));
+    vLow = position.z * ring;
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
     vNormal = normalize(normalMatrix * n);
     vView = -mv.xyz;
@@ -54,22 +59,89 @@ const fragmentShader = /* glsl */ `
   varying vec3 vColor;
   varying vec3 vNormal;
   varying vec3 vView;
-  varying float vDim;
+  varying float vLow;
   uniform vec3 uLightDir;
+  uniform vec3 uLightDir2;
 
   void main() {
     vec3 n = normalize(vNormal);
-    if (!gl_FrontFacing) n = -n;
-    vec3 l = normalize(uLightDir);
-    float diff = max(dot(n, l), 0.0);
-    float hemi = 0.5 + 0.5 * n.y;
     vec3 v = normalize(vView);
-    float spec = pow(max(dot(reflect(-l, n), v), 0.0), 24.0) * 0.25;
-    vec3 c = vColor * (0.35 + 0.35 * hemi + 0.55 * diff) + spec;
+    if (dot(n, v) < 0.0) n = -n;
+    vec3 l = normalize(uLightDir);
+    vec3 l2 = normalize(uLightDir2);
+    float diff = max(dot(n, l), 0.0);
+    float diff2 = max(dot(n, l2), 0.0);
+    // Rillen zwischen den Schichten: Unterseite der Bahn etwas dunkler
+    float ao = mix(0.55, 1.0, smoothstep(-1.0, 0.35, vLow));
+    vec3 hv = normalize(l + v);
+    float spec = pow(max(dot(n, hv), 0.0), 40.0) * 0.35;
+    float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * 0.12;
+    vec3 c = vColor * (0.28 + 0.62 * diff + 0.22 * diff2) * ao + (spec + rim) * ao;
     gl_FragColor = vec4(c, 1.0);
     #include <colorspace_fragment>
   }
 `;
+
+/** Detailstufe: Ecken im Querschnitt */
+export type BeadQuality = 'high' | 'fast';
+
+function buildProfile(quality: BeadQuality) {
+  const N = quality === 'high' ? 10 : 4;
+  // Superellipse: oben/unten flacher wie eine gedrückte Bahn
+  const pts: [number, number][] = [];
+  for (let k = 0; k < N; k++) {
+    const a = (k / N) * Math.PI * 2 + (quality === 'fast' ? 0 : Math.PI / N);
+    const c = Math.cos(a),
+      sn = Math.sin(a);
+    const ex = quality === 'high' ? 0.7 : 1;
+    pts.push([Math.sign(c) * Math.abs(c) ** ex, Math.sign(sn) * Math.abs(sn) ** ex]);
+  }
+  const pos: number[] = [];
+  const cap: number[] = [];
+  const idx: number[] = [];
+  const caps = quality === 'high' ? [0, 0.7] : [0];
+  // je Ende: Ringe für aCap-Stufen, dann Spitze
+  const perEnd = caps.length * N + 1;
+  for (const t of [0, 1]) {
+    for (const c of caps)
+      for (const [y, z] of pts) {
+        pos.push(t, y, z);
+        cap.push(c);
+      }
+    pos.push(t, 0, 0);
+    cap.push(1);
+  }
+  const ringIdx = (t: number, r: number, k: number) => t * perEnd + r * N + (k % N);
+  // Röhre zwischen den Hauptringen
+  for (let k = 0; k < N; k++) {
+    const a = ringIdx(0, 0, k),
+      b = ringIdx(0, 0, k + 1),
+      c = ringIdx(1, 0, k + 1),
+      d = ringIdx(1, 0, k);
+    idx.push(a, d, c, a, c, b);
+  }
+  // Kuppeln
+  for (const t of [0, 1]) {
+    for (let r = 0; r < caps.length - 1; r++)
+      for (let k = 0; k < N; k++) {
+        const a = ringIdx(t, r, k),
+          b = ringIdx(t, r, k + 1),
+          c = ringIdx(t, r + 1, k + 1),
+          d = ringIdx(t, r + 1, k);
+        if (t === 0) idx.push(a, b, c, a, c, d);
+        else idx.push(a, c, b, a, d, c);
+      }
+    const tip = t * perEnd + caps.length * N;
+    const last = caps.length - 1;
+    for (let k = 0; k < N; k++) {
+      const a = ringIdx(t, last, k),
+        b = ringIdx(t, last, k + 1);
+      if (t === 0) idx.push(a, b, tip);
+      else idx.push(a, tip, b);
+    }
+  }
+  return { pos, cap, idx };
+}
 
 /** Extrusionen als GPU-Instanzen: eine Instanz je Bahnsegment, Fortschritt über Uniforms */
 export class BeadMesh {
@@ -79,29 +151,14 @@ export class BeadMesh {
   readonly color: THREE.InstancedBufferAttribute;
   readonly count: number;
 
-  constructor(start: Float32Array, end: Float32Array, size: Float32Array, layer: Float32Array) {
+  constructor(start: Float32Array, end: Float32Array, size: Float32Array, layer: Float32Array, quality: BeadQuality = 'high') {
     const count = layer.length;
     this.count = count;
     const g = new THREE.InstancedBufferGeometry();
-    // 2 Enden × 4 Querschnittspunkte
-    const ring = [
-      [0, -1, 0],
-      [0, 0, 1],
-      [0, 1, 0],
-      [0, 0, -1],
-    ];
-    const verts: number[] = [];
-    for (const t of [0, 1]) for (const [, u, v] of ring) verts.push(t, u, v);
-    const idx: number[] = [];
-    for (let k = 0; k < 4; k++) {
-      const a = k,
-        b = (k + 1) % 4;
-      idx.push(a, b, 4 + b, a, 4 + b, 4 + a);
-    }
-    // Endkappen
-    idx.push(0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7);
-    g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-    g.setIndex(idx);
+    const prof = buildProfile(quality);
+    g.setAttribute('position', new THREE.Float32BufferAttribute(prof.pos, 3));
+    g.setAttribute('aCap', new THREE.Float32BufferAttribute(prof.cap, 1));
+    g.setIndex(prof.idx);
     g.setAttribute('aStart', new THREE.InstancedBufferAttribute(start, 3));
     g.setAttribute('aEnd', new THREE.InstancedBufferAttribute(end, 3));
     g.setAttribute('aSize', new THREE.InstancedBufferAttribute(size, 2));
@@ -124,6 +181,7 @@ export class BeadMesh {
         uMaxLayer: { value: 1e9 },
         uZClip: { value: 1e9 },
         uLightDir: { value: new THREE.Vector3(0.4, 0.8, 0.5) },
+        uLightDir2: { value: new THREE.Vector3(-0.6, 0.2, 0.4) },
       },
       side: THREE.DoubleSide,
     });

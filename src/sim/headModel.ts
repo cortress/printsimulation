@@ -46,35 +46,59 @@ const num = (config: Record<string, string>, k: string, d: number) => {
   return Number.isFinite(n) ? n : d;
 };
 
-/** Grobe Kopfmaße je Drucker (⚠️ geschätzt nach Fotos, bitte nachmessen) */
-const BODY: Record<PrinterProfile['id'], { w: number; d: number; cy: number; above: number; heater: [number, number] }> = {
-  a1: { w: 48, d: 46, cy: 4, above: 7, heater: [20, 15] },
-  x1c: { w: 56, d: 54, cy: 6, above: 6, heater: [22, 16] },
-  h2d: { w: 96, d: 62, cy: 6, above: 7, heater: [22, 16] },
-  x2d: { w: 74, d: 56, cy: 6, above: 7, heater: [22, 16] },
+/**
+ * Hotend und Silikonsocke je Drucker.
+ * Quellen (Stand 2026-11-30):
+ * - Hotend-Länge laut Bambu-Shop: X1C 47,3 mm, A1 47,3 mm, H2/P2S/X2D 49,2 mm.
+ * - `nozzle_height` (Düsenspitze bis Unterkante Socke), `extruder_clearance_*` aus den Bambu-Studio-Profilen in der Datei.
+ * - X1-Socke ca. 20 × 13 × 11 mm (Maße von Ersatz-Socken im Handel, ⚠️ nicht offiziell).
+ * - A1/H2D/X2D: H2D-Hotend basiert laut Bambu-Wiki auf dem A1-Hotend; rundlicher Heizblock mit Socke ca. Ø 16 × 12 mm ⚠️ nach Fotos.
+ * - Düsenspitze: Ø 1,5 mm flach, Kegel 45° bis Ø 4 mm ⚠️ nach Fotos (Bambu nennt keine Maße).
+ * Kopfgehäuse: ⚠️ grobe Schätzung nach Fotos, bitte nachmessen.
+ */
+interface HotendSpec {
+  sock: { kind: 'box' | 'cyl'; sx: number; sy: number; h: number };
+  length: number;
+  tipR: number;
+  coneR: number;
+}
+const HOTEND: Record<PrinterProfile['id'], HotendSpec> = {
+  a1: { sock: { kind: 'cyl', sx: 8, sy: 8, h: 12 }, length: 47.3, tipR: 0.75, coneR: 2 },
+  x1c: { sock: { kind: 'box', sx: 20, sy: 13, h: 11 }, length: 47.3, tipR: 0.75, coneR: 2 },
+  h2d: { sock: { kind: 'cyl', sx: 8, sy: 8, h: 12 }, length: 49.2, tipR: 0.75, coneR: 2 },
+  x2d: { sock: { kind: 'cyl', sx: 8, sy: 8, h: 12 }, length: 49.2, tipR: 0.75, coneR: 2 },
+};
+
+/** Kopfgehäuse je Drucker (⚠️ geschätzt nach Fotos, bitte nachmessen) */
+const BODY: Record<PrinterProfile['id'], { w: number; d: number; cy: number; above: number }> = {
+  a1: { w: 48, d: 46, cy: 4, above: 7 },
+  x1c: { w: 56, d: 54, cy: 6, above: 6 },
+  h2d: { w: 96, d: 62, cy: 6, above: 7 },
+  x2d: { w: 74, d: 56, cy: 6, above: 7 },
 };
 
 /**
  * Baut das Kollisionsmodell. Gantry-Abstand und Düsenhöhe kommen aus der Datei
- * (`extruder_clearance_*`, `nozzle_height`), der Rest sind Schätzwerte.
+ * (`extruder_clearance_*`, `nozzle_height`), Hotend und Socke aus der Tabelle oben.
  */
 export function headModelFor(profile: PrinterProfile, config: Record<string, string> = {}): HeadModel {
-  const nozzleHeight = num(config, 'nozzle_height', 4.2);
+  const nozzleHeight = num(config, 'nozzle_height', profile.id === 'a1' ? 4.76 : 4.2);
   const rodHeight = num(config, 'extruder_clearance_height_to_rod', profile.id === 'a1' ? 25 : 34);
   const rodDist = num(config, 'extruder_clearance_dist_to_rod', 33);
   const body = BODY[profile.id];
+  const he = HOTEND[profile.id];
   const parts: HeadPart[] = [
-    { name: 'Düsenspitze', kind: 'cyl', cx: 0, cy: 0, sx: 0.75, sy: 0.75, zBottom: 0, zTop: 0.05, severity: 'warn' },
-    { name: 'Düse', kind: 'cone', cx: 0, cy: 0, sx: 2.0, sy: 2.0, r0: 0.75, zBottom: 0, zTop: nozzleHeight, severity: 'warn' },
+    { name: 'Düsenspitze', kind: 'cyl', cx: 0, cy: 0, sx: he.tipR, sy: he.tipR, zBottom: 0, zTop: 0.05, severity: 'warn' },
+    { name: 'Düse', kind: 'cone', cx: 0, cy: 0, sx: he.coneR, sy: he.coneR, r0: he.tipR, zBottom: 0, zTop: nozzleHeight, severity: 'warn' },
     {
-      name: 'Heizblock',
-      kind: 'box',
+      name: 'Heizblock mit Socke',
+      kind: he.sock.kind,
       cx: 0,
       cy: 0,
-      sx: body.heater[0],
-      sy: body.heater[1],
+      sx: he.sock.sx,
+      sy: he.sock.sy,
       zBottom: nozzleHeight,
-      zTop: nozzleHeight + 12,
+      zTop: nozzleHeight + he.sock.h,
       severity: 'crit',
     },
     {
@@ -114,7 +138,7 @@ export function partsForNozzle(model: HeadModel, active: number): HeadPart[] {
     const dx = active === 0 ? s : -s;
     const lift = model.dual.lift;
     const nozzle = model.parts.find((p) => p.name === 'Düse');
-    const heater = model.parts.find((p) => p.name === 'Heizblock');
+    const heater = model.parts.find((p) => p.name.startsWith('Heizblock'));
     parts.push({
       name: 'Inaktive Düse',
       kind: 'cyl',

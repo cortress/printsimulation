@@ -5,7 +5,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { ACTIONS, F_ACTION, F_EXTRUDE, FEATURE_DE, FEATURES } from './gcode/types';
 import { PROFILES, profileById } from './profiles';
 import type { PrinterProfile } from './profiles/types';
-import { BeadMesh } from './render/beads';
+import { BeadMesh, type BeadQuality } from './render/beads';
 import { COLOR_MODES, computeColors, type ColorMode, type Legend } from './render/colors';
 import { Machine } from './render/machine';
 import type { SimEvent } from './sim/collision';
@@ -48,7 +48,10 @@ let markers: THREE.InstancedMesh | null = null;
 let volume: THREE.Group | null = null;
 let cumE: Float32Array | null = null;
 let filamentColors: string[] = [];
-let colorMode: ColorMode = 'feature';
+let colorMode: ColorMode = 'filament';
+// Nur zeichnen, wenn sich etwas ändert: spart GPU und hält die Bedienung flüssig
+let dirty = true;
+for (const ev of ['input', 'change', 'click', 'keydown']) document.addEventListener(ev, () => (dirty = true), true);
 let time = 0;
 let playing = false;
 let speed = 10;
@@ -187,6 +190,33 @@ function buildVolume(p: PrinterProfile): THREE.Group {
 }
 
 // ---------- Ergebnis übernehmen ----------
+/** Detailstufe: bis 600.000 Bahnen detailliert, darüber schnell (umschaltbar) */
+function beadQuality(): BeadQuality {
+  const v = $<HTMLSelectElement>('#bead-quality').value;
+  if (v === 'high' || v === 'fast') return v;
+  return (sim?.instLayer.length ?? 0) <= 600000 ? 'high' : 'fast';
+}
+function createBeads(keepState = false) {
+  if (!sim) return;
+  const d = sim;
+  const old = beads;
+  if (old && !keepState) {
+    old.mesh.removeFromParent();
+    old.dispose();
+  }
+  beads = new BeadMesh(d.instStart, d.instEnd, d.instSize, d.instLayer, beadQuality());
+  if (old && keepState) {
+    beads.setLayerRange(old.material.uniforms.uMinLayer.value, old.material.uniforms.uMaxLayer.value);
+    beads.material.uniforms.uZClip.value = old.material.uniforms.uZClip.value;
+    beads.mesh.parent?.remove(beads.mesh);
+    old.mesh.parent?.add(beads.mesh);
+    old.mesh.removeFromParent();
+    beads.setColors(old.color.array as Uint8Array);
+    beads.setProgress(old.material.uniforms.uCut.value, old.material.uniforms.uFrac.value);
+    old.dispose();
+  }
+}
+
 function onResult(d: SimData) {
   hideBusy();
   sim = d;
@@ -194,8 +224,7 @@ function onResult(d: SimData) {
   $<HTMLSelectElement>('#printer').value = profile.id;
   filamentColors = d.filaments.map((f) => f.color);
 
-  beads?.dispose();
-  beads = new BeadMesh(d.instStart, d.instEnd, d.instSize, d.instLayer);
+  createBeads();
   if (travel) {
     travel.geometry.dispose();
     travel = null;
@@ -224,12 +253,12 @@ function onResult(d: SimData) {
   $<HTMLInputElement>('#layer-max').value = String(layerMax);
   $<HTMLInputElement>('#layer-min').max = String(layerMax);
   $<HTMLInputElement>('#layer-max').max = String(layerMax);
-  beads.setLayerRange(layerMin, layerMax);
+  beads!.setLayerRange(layerMin, layerMax);
   const zmax = Math.max(1, ...d.layers.map((l) => l.z), profile.buildVolume.z);
   const zc = $<HTMLInputElement>('#zclip');
   zc.max = String(Math.ceil(zmax + 1));
   zc.value = zc.max;
-  beads.material.uniforms.uZClip.value = 1e9;
+  beads!.material.uniforms.uZClip.value = 1e9;
   $('#zclip-value').textContent = 'aus';
 
   renderOverview();
@@ -329,6 +358,7 @@ function positionAt(i: number, t: number) {
 }
 
 function updateSim() {
+  dirty = true;
   if (!sim || !beads || !machine) return;
   const d = sim;
   const i = moveAtTime(d.plan.t, time);
@@ -342,6 +372,18 @@ function updateSim() {
   activeNozzle = d.moves.nozzle[i];
   machine.update(tmpPos.x, tmpPos.y, tmpPos.z, activeNozzle);
   if (travel) travel.geometry.setDrawRange(0, d.travelPrefix[i] * 2);
+  // Kollisionsstellen erscheinen, sobald die Simulation sie erreicht (Ereignisse sind zeitlich sortiert)
+  if (markers) {
+    const ev = d.collisions.events;
+    let lo = 0,
+      hi = ev.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (ev[mid].firstMove <= i) lo = mid + 1;
+      else hi = mid;
+    }
+    markers.count = lo;
+  }
   updatePreview(i);
   if (follow) {
     machine.nozzleWorld(nozzleWorld);
@@ -350,7 +392,7 @@ function updateSim() {
     camera.position.add(delta);
   }
   const now = performance.now();
-  if (now - lastUi > 90 || !playing) {
+  if (now - lastUi > 150 || !playing) {
     lastUi = now;
     updateDro(i);
     drawTimeline();
@@ -829,6 +871,10 @@ document.querySelectorAll<HTMLButtonElement>('.tabs button').forEach((b) => {
 // Ansicht
 const colorSel = $<HTMLSelectElement>('#color-mode');
 for (const m of COLOR_MODES) colorSel.add(new Option(m.label, m.id));
+colorSel.value = colorMode;
+$<HTMLSelectElement>('#bead-quality').onchange = () => {
+  if (sim) createBeads(true);
+};
 colorSel.onchange = () => {
   colorMode = colorSel.value as ColorMode;
   applyColors();
@@ -927,14 +973,23 @@ function resize() {
   renderer.setSize(w, h, false);
   camera.aspect = w / Math.max(1, h);
   camera.updateProjectionMatrix();
+  dirty = true;
 }
 new ResizeObserver(resize).observe(viewport);
 resize();
 
 let lastFrame = performance.now();
+let lastRender = 0;
+controls.addEventListener('change', () => (dirty = true));
+// Auflösung an die Leistung anpassen, wenn die Grafikkarte nicht nachkommt
+const maxRatio = Math.min(window.devicePixelRatio, 2);
+let ratio = maxRatio;
+let slowFrames = 0,
+  fastFrames = 0;
 renderer.setAnimationLoop(() => {
   const now = performance.now();
-  const dt = Math.min(0.1, (now - lastFrame) / 1000);
+  const frameMs = now - lastFrame;
+  const dt = Math.min(0.1, frameMs / 1000);
   lastFrame = now;
   if (playing && sim) {
     time += dt * speed;
@@ -944,8 +999,38 @@ renderer.setAnimationLoop(() => {
       updatePlayButton();
     }
     updateSim();
+    dirty = true;
   }
   controls.update();
+  if (!dirty && now - lastRender < 250) return;
+  const active = playing || now - lastRender < 60;
+  if (active) {
+    if (frameMs > 38) slowFrames++;
+    else slowFrames = Math.max(0, slowFrames - 1);
+    if (frameMs < 20) fastFrames++;
+    else fastFrames = 0;
+    if (slowFrames > 20 && ratio > 0.75) {
+      ratio = Math.max(0.75, ratio - 0.25);
+      renderer.setPixelRatio(ratio);
+      resize();
+      slowFrames = 0;
+    } else if (fastFrames > 120 && ratio < maxRatio) {
+      ratio = Math.min(maxRatio, ratio + 0.25);
+      renderer.setPixelRatio(ratio);
+      resize();
+      fastFrames = 0;
+    }
+  }
+  dirty = false;
+  lastRender = now;
+  // Nah- und Fernebene an den Abstand anpassen: genaue Tiefenwerte, kein Flackern
+  const dist = camera.position.distanceTo(controls.target);
+  const near = Math.min(50, Math.max(0.2, dist / 60));
+  if (Math.abs(near - camera.near) > near * 0.05) {
+    camera.near = near;
+    camera.far = Math.max(4000, dist * 30);
+    camera.updateProjectionMatrix();
+  }
   renderer.render(scene, camera);
 });
 

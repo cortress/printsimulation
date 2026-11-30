@@ -69,6 +69,14 @@
           <section data-panel="gcode" hidden><pre id="gcode" class="gcode"></pre></section>
           <section data-panel="view" id="view" hidden>
             <label>Farbe nach <select id="color-mode"></select></label>
+            <label
+              >Bahnen
+              <select id="bead-quality" title="Detailliert: runde Bahnen wie gedruckt. Schnell: einfache Bahnen für sehr große Dateien.">
+                <option value="auto">automatisch</option>
+                <option value="high">detailliert</option>
+                <option value="fast">schnell</option>
+              </select></label
+            >
             <label><input type="checkbox" id="show-machine" checked /> Drucker anzeigen</label>
             <label><input type="checkbox" id="show-enclosure" checked /> Gehäuse (Glas)</label>
             <label><input type="checkbox" id="show-envelope" /> Kollisionskörper anzeigen</label>

@@ -112,7 +112,7 @@ describe('Kollisionsprüfung', () => {
   it('findet den Heizblock, wenn neben einer hohen Wand tief gefahren wird', () => {
     const { col } = simulate(wallThenTravel(20, 0.4, 6));
     const hit = col.events.find((e) => e.kind === 'collision');
-    expect(hit?.part).toBe('Heizblock');
+    expect(hit?.part).toBe('Heizblock mit Socke');
     expect(hit!.depth).toBeGreaterThan(10);
   });
 
