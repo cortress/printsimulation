@@ -1,0 +1,4 @@
+node_modules/
+dist/
+*.gcode.3mf
+local/

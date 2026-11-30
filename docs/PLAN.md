@@ -75,7 +75,7 @@ Ein JSON-Profil je Drucker steuert Bauraum, Kinematik und Darstellung.
 
 | Drucker | Kinematik | Bauraum (X×Y×Z mm) | Düsen | Besonderheiten |
 |---|---|---|---|---|
-| **A1** | Bettschubser (Y-Bett bewegt sich) | 256 × 256 × 256 | 1 | AMS lite, offener Rahmen, Kopf bewegt X/Z |
+| **A1** | Bettschubser (Y-Bett bewegt sich) | 256 × 256 × 256 ✅ | 1 | AMS lite, offener Rahmen, Kopf bewegt X/Z; max. Beschleunigung 12.000 mm/s² |
 | **X1C** | CoreXY, Bett fährt in Z | 256 × 256 × 250 ✅ (`printable_height = 250`) | 1 | AMS, geschlossenes Gehäuse, Lidar; Sperrbereich 18 × 28 mm vorne links (Auswurf) |
 | **H2D** | CoreXY, Bett fährt in Z | 350 × 320 × 325 ✅; Düse 1: X 0–325, Höhe 320; Düse 2: X 25–350, Höhe 325 | 2 (links/rechts) | beheizte Kammer, Prime Tower beim Düsenwechsel, AMS 2 Pro / AMS HT |
 | **X2D** | CoreXY, Bett fährt in Z | 256 × 256 × 261 ✅; Düse 1 (Direct Drive): X 0–256, Höhe 261; Düse 2 (Bowden): X 20,5–256, Höhe 256 | 2 | Nachfolger-Linie X1C mit Doppeldüse, zweite Düse als Bowden |
@@ -146,7 +146,7 @@ Bambu selbst bietet keine offiziellen CAD-Modelle der Drucker an ([Forum-Thread]
 Druckererkennung: aus `printer_model` im Config-Block bzw. `printer_model_id` in `slice_info.config`; Fallback: manuelle Auswahl.
 
 ### 2.7 Erkenntnisse aus Fabians Testdateien (2026-11-30)
-Ausgewertet: X1C (`PCK2`, Bambu Studio 01.10, 12 MB G-Code, 472 k Zeilen), H2D (`Schutzkappe`, Studio 02.09, PLA + TPU, 31 MB, 1,3 Mio. Zeilen), X2D (`ML_2590 Dichtung`, Studio 02.07, TPU + PVA-Stützmaterial, 48 MB, 1,9 Mio. Zeilen). Ein AMS-Farbwechsel fehlt noch.
+Ausgewertet: X1C (`PCK2`, Bambu Studio 01.10, 12 MB G-Code, 472 k Zeilen), H2D (`Schutzkappe`, Studio 02.09, PLA + TPU, 31 MB, 1,3 Mio. Zeilen), X2D (`ML_2590 Dichtung`, Studio 02.07, TPU + PVA-Stützmaterial, 48 MB, 1,9 Mio. Zeilen). Dazu kam die A1-Datei (`Objektivhalterung Sony E-Mount`, Studio 02.08, PETG-CF, 16 MB, 563 k Zeilen). Sie enthält drei Platten, von denen nur Platte 1 gesliced ist (`plate_1.gcode`, aber `plate_1/2/3.png`). Die Plattenauswahl muss also mit fehlenden G-Codes umgehen.
 
 **Metadaten im `.gcode.3mf`** (alle bestätigt):
 - `slice_info.config`: `printer_model_id` (BL-P001 / O1D / N6), Filamente mit Typ, Farbe, Gramm und `group_id` (welche Düse), `<nozzle>`-Einträge, `layer_filament_lists` (welche Filamente in welchen Layern), `prediction` in Sekunden (X1C 9.894 s, H2D 37.762 s, X2D 66.815 s → Referenzwerte für unsere Zeitberechnung).
@@ -170,6 +170,7 @@ Ausgewertet: X1C (`PCK2`, Bambu Studio 01.10, 12 MB G-Code, 472 k Zeilen), H2D (
 - Layer: `; CHANGE_LAYER`, `; Z_HEIGHT:`, `; LAYER_HEIGHT:`, `M991`, `; SKIPPABLE_START/END`.
 - Viele undokumentierte Firmware-Befehle (`M620.10`, `M620.11`, `M620.15`, `M620.22`, `M983.3`, `M1015.x`, `M9711`, `M993`, `G150.x`, `G383`, `SYNC`) → als „Firmware-Aktion“ mit geschätzter Dauer behandeln, unbekannte loggen.
 - Drei verschiedene Bambu-Studio-Versionen (01.10, 02.07, 02.09) mit unterschiedlichem Wechsel-G-Code → der Parser orientiert sich an den Kommentar-Markern und `T`-Befehlen, nicht an festen Befehlsfolgen.
+- **AMS:** Fabian nutzt das AMS nicht für Farbwechsel, sondern nur zum automatischen Nachfüllen desselben Filaments. Das Nachfüllen macht die Firmware und steht nicht im G-Code. AMS-Farbwechsel rücken deshalb in der Priorität nach hinten; in den Dateien gibt es nur das erste Laden zu Druckbeginn (`M620 S0A … T0 … M621 S0A`).
 - Dateigrößen bis 48 MB und 1,9 Mio. Zeilen bestätigen: Streaming-Parser im Web Worker ist nötig.
 
 ---
@@ -216,7 +217,7 @@ Datei (.gcode / .gcode.3mf)
 
 ## 4. Umsetzungsphasen
 
-### Phase 0 – Grundlagen (1–2 Abende)
+### Phase 0 – Grundlagen ✅ (umgesetzt 2026-11-30)
 - Repo-Setup: Vite + TypeScript + Three.js, ESLint, Vitest.
 - GitHub-Actions-Workflow für Pages, damit von Anfang an jede Version online testbar ist.
 - **Testdateien sammeln:** je Drucker ein kleines `.gcode.3mf` (Einfarbig, Mehrfarbig mit AMS, H2D/X2D mit beiden Düsen). Ohne echte Dateien keine sichere Marker-Erkennung.
@@ -232,8 +233,9 @@ Datei (.gcode / .gcode.3mf)
 - Kinematik je Drucker: A1 Bett bewegt sich in Y, CoreXY-Bett fährt in Z.
 
 ### Phase 3 – Bambu-Spezialitäten
-- AMS-Farbwechsel als eigene Sequenz (Schneiden, Spülen, Auswurf an der Rückseite), Zähler für Wechsel und Spülmenge.
-- H2D/X2D: zwei Düsen, aktive Düse hervorgehoben, Versatz korrekt, Wechselzeiten.
+- H2D/X2D: zwei Düsen, aktive Düse hervorgehoben, Wechselbewegung animiert, Wechselzeiten, Prime Tower (H2D).
+- Erstes Laden des Filaments zu Druckbeginn kurz animieren.
+- AMS-Farbwechsel (Schneiden, Spülen, Auswurf) nur als niedrige Priorität, da Fabian sie nicht nutzt.
 - Start-Sequenz (Leveling, Vibrationstest) zusammenfassbar oder überspringbar.
 
 ### Phase 4 – Analyse-Funktionen
@@ -284,8 +286,10 @@ Entschieden (2026-11-30):
 - Testdateien für X1C, H2D und X2D geliefert (Auswertung in 2.7).
 
 Offen:
-1. Testdatei mit AMS-Farbwechsel und eine A1-Datei fehlen noch.
-2. Soll die Anbindung an den Filamentbestand von Anfang an mitgedacht werden?
+- A1-Testdatei geliefert; AMS nur zum Nachfüllen, keine Farbwechsel (Fabian, 2026-11-30).
+
+Offen:
+1. Soll die Anbindung an den Filamentbestand von Anfang an mitgedacht werden?
 3. Elegoo Gigas gleich im MVP oder später?
 
 ## 7. Risiken
