@@ -256,6 +256,36 @@ function loadStl(name: string): Promise<THREE.BufferGeometry | null> {
   return stlCache.get(name)!;
 }
 
+/** Düse und Heizblock mit Socke (H2D, A1, X2D), aus Fabians STEP-Modell, Spitze im Ursprung */
+let hotendPromise: Promise<THREE.BufferGeometry | null> | null = null;
+function loadHotend(): Promise<THREE.BufferGeometry | null> {
+  hotendPromise ??= loadStl("hotend-h2.stl").then((src) => {
+    if (!src) return null;
+    const g = src.index ? src.toNonIndexed() : src.clone();
+    g.computeVertexNormals();
+    // Messing für die Düse (unten, nahe der Achse), dunkle Socke für den Rest
+    const pos = g.getAttribute("position");
+    const col = new Float32Array(pos.count * 3);
+    const brass = new THREE.Color(0xc9a227),
+      sock = new THREE.Color(0x1b1b1d);
+    for (let t = 0; t < pos.count; t += 3) {
+      let x = 0,
+        y = 0,
+        z = 0;
+      for (let k = 0; k < 3; k++) {
+        x += pos.getX(t + k) / 3;
+        y += pos.getY(t + k) / 3;
+        z += pos.getZ(t + k) / 3;
+      }
+      const c = Math.hypot(x, y) <= NOZZLE_REGION_R && z < 2.6 ? brass : sock;
+      for (let k = 0; k < 3; k++) c.toArray(col, (t + k) * 3);
+    }
+    g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    return g;
+  });
+  return hotendPromise;
+}
+
 /**
  * Drucker als 3D-Modell in Druckkoordinaten (mm, Z nach oben). Bauteile, die sich bewegen,
  * sind eigene Gruppen; `update()` setzt sie passend zur Düsenposition.
@@ -509,6 +539,15 @@ export class Machine {
         );
         m.castShadow = true;
         n.add(m);
+        // Volles Modell nachladen; bis dahin bleibt das Raster sichtbar
+        void loadHotend().then((g) => {
+          if (!g) return;
+          const full = new THREE.Mesh(g, mat.measured);
+          full.castShadow = true;
+          n.remove(m);
+          m.geometry.dispose();
+          n.add(full);
+        });
         this.nozzles.push(n);
         t.add(n);
         continue;

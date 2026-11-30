@@ -13,7 +13,7 @@ export interface BottomGrid {
 }
 
 /**
- * Düse und Heizblock mit Socke von H2D, A1 und X2D, abgeleitet aus Fabians STEP-Modell (2026-11-30).
+ * Düse und Heizblock mit Socke von H2D, A1 und X2D, abgeleitet aus Fabians STEP-Modell (2026-11-30, cad/H2_Nozzle.step).
  * Nur die Unterseite als Höhenraster (0,25 mm), Text auf der Socke = vorne (-Y).
  */
 export const H2_HOTEND = h2Bottom as BottomGrid;
