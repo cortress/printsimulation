@@ -10,15 +10,71 @@ export interface BottomGrid {
   ny: number;
   zTop: number;
   data: number[];
+  /** Bis zu diesem Radius um die Düsenachse zählt das Raster als „Düse“ (Standard NOZZLE_REGION_R) */
+  nozzleR?: number;
+  /** Volles 3D-Modell für die Darstellung unter public/models (optional) */
+  model?: string;
 }
 
 /**
  * Düse und Heizblock mit Socke von H2D, A1 und X2D, abgeleitet aus Fabians STEP-Modell (2026-11-30, cad/H2_Nozzle.step).
  * Nur die Unterseite als Höhenraster (0,25 mm), Text auf der Socke = vorne (-Y).
  */
-export const H2_HOTEND = h2Bottom as BottomGrid;
+export const H2_HOTEND: BottomGrid = {
+  ...(h2Bottom as BottomGrid),
+  model: "hotend-h2.stl",
+};
 /** Bis zu diesem Radius um die Düsenachse zählt das Raster als „Düse“, außerhalb als „Heizblock“ */
 export const NOZZLE_REGION_R = 1.6;
+export const nozzleRegionR = (g: BottomGrid) => g.nozzleR ?? NOZZLE_REGION_R;
+
+/**
+ * X1C/P1-Hotend (Stand 2026-12-01).
+ * - Düse aus dem frei verfügbaren STEP-Modell von Jorge (@jorge_rui) auf Printables, Modell 533213,
+ *   CC BY-ND 4.0. Nur abgelesene Maße, das Modell selbst ist nicht im Repo (ND erlaubt keine Bearbeitung):
+ *   flache Spitze r 0,55, Kegel bis r 3,1 auf 3,6 mm Höhe, Kühlkörper-Unterkante 19 mm über der Spitze.
+ * - Socke ⚠️ nach Produktfoto geschätzt (das Modell hat keine Socke): 14,5 mm breit, ca. 12 mm tief,
+ *   Unterkante 2,4 mm über der Spitze, Oberkante ca. 17 mm, unten rundum 2 mm unter 45° gefast.
+ */
+export const X1_SPEC = {
+  tipR: 0.55,
+  coneR: 3.1,
+  coneH: 3.6,
+  sockW: 14.5,
+  sockD: 12,
+  sockBottom: 2.4,
+  sockTop: 17,
+  chamfer: 2,
+};
+function makeX1Grid(): BottomGrid {
+  const s = X1_SPEC;
+  const cell = 0.25;
+  const hx = s.sockW / 2,
+    hy = s.sockD / 2;
+  const x0 = -Math.ceil(hx / cell) * cell,
+    y0 = -Math.ceil(hy / cell) * cell;
+  const nx = Math.round((-2 * x0) / cell) + 1,
+    ny = Math.round((-2 * y0) / cell) + 1;
+  const slope = s.coneH / (s.coneR - s.tipR);
+  const data: number[] = [];
+  for (let j = 0; j < ny; j++) {
+    for (let i = 0; i < nx; i++) {
+      const x = x0 + i * cell,
+        y = y0 + j * cell;
+      let v = Infinity;
+      const r = Math.hypot(x, y);
+      if (r <= s.tipR) v = 0;
+      else if (r <= s.coneR) v = (r - s.tipR) * slope;
+      const d = Math.min(hx - Math.abs(x), hy - Math.abs(y));
+      if (d >= 0) v = Math.min(v, s.sockBottom + Math.max(0, s.chamfer - d));
+      data.push(Number.isFinite(v) ? Math.round(v * 100) / 100 : -1);
+    }
+  }
+  // Düsenbereich: so weit der Kegel unter der Socke herausschaut
+  const nozzleR = s.tipR + s.sockBottom / slope + cell;
+  return { cell, x0, y0, nx, ny, zTop: s.sockTop, data, nozzleR };
+}
+export const X1_HOTEND = makeX1Grid();
 
 /**
  * Kollisionskörper des Druckkopfs relativ zur aktiven Düsenspitze (mm).
@@ -70,49 +126,6 @@ const num = (config: Record<string, string>, k: string, d: number) => {
   return Number.isFinite(n) ? n : d;
 };
 
-/**
- * Hotend und Silikonsocke je Drucker.
- * Quellen (Stand 2026-11-30):
- * - Hotend-Länge laut Bambu-Shop: X1C 47,3 mm, A1 47,3 mm, H2/P2S/X2D 49,2 mm.
- * - `nozzle_height` (Düsenspitze bis Unterkante Socke), `extruder_clearance_*` aus den Bambu-Studio-Profilen in der Datei.
- * - X1-Socke ca. 20 × 13 × 11 mm (Maße von Ersatz-Socken im Handel, ⚠️ nicht offiziell).
- * - A1/H2D/X2D: H2D-Hotend basiert laut Bambu-Wiki auf dem A1-Hotend; rundlicher Heizblock mit Socke ca. Ø 16 × 12 mm ⚠️ nach Fotos.
- * - Düsenspitze: Ø 1,5 mm flach, Kegel 45° bis Ø 4 mm ⚠️ nach Fotos (Bambu nennt keine Maße).
- * Kopfgehäuse: ⚠️ grobe Schätzung nach Fotos, bitte nachmessen.
- */
-interface HotendSpec {
-  sock: { kind: "box" | "cyl"; sx: number; sy: number; h: number };
-  length: number;
-  tipR: number;
-  coneR: number;
-}
-const HOTEND: Record<PrinterProfile["id"], HotendSpec> = {
-  a1: {
-    sock: { kind: "cyl", sx: 8, sy: 8, h: 12 },
-    length: 47.3,
-    tipR: 0.75,
-    coneR: 2,
-  },
-  x1c: {
-    sock: { kind: "box", sx: 20, sy: 13, h: 11 },
-    length: 47.3,
-    tipR: 0.75,
-    coneR: 2,
-  },
-  h2d: {
-    sock: { kind: "cyl", sx: 8, sy: 8, h: 12 },
-    length: 49.2,
-    tipR: 0.75,
-    coneR: 2,
-  },
-  x2d: {
-    sock: { kind: "cyl", sx: 8, sy: 8, h: 12 },
-    length: 49.2,
-    tipR: 0.75,
-    coneR: 2,
-  },
-};
-
 /** Kopfgehäuse je Drucker (⚠️ geschätzt nach Fotos, bitte nachmessen) */
 const BODY: Record<
   PrinterProfile["id"],
@@ -126,7 +139,7 @@ const BODY: Record<
 
 /**
  * Baut das Kollisionsmodell. Gantry-Abstand und Düsenhöhe kommen aus der Datei
- * (`extruder_clearance_*`, `nozzle_height`), Hotend und Socke aus der Tabelle oben.
+ * (`extruder_clearance_*`, `nozzle_height`), Düse und Socke aus den Rastern oben.
  */
 export function headModelFor(
   profile: PrinterProfile,
@@ -144,74 +157,36 @@ export function headModelFor(
   );
   const rodDist = num(config, "extruder_clearance_dist_to_rod", 33);
   const body = BODY[profile.id];
-  const he = HOTEND[profile.id];
-  const measured = profile.id !== "x1c";
-  const parts: HeadPart[] = measured
-    ? [
-        // Gemessene Geometrie aus Fabians STEP-Modell (H2D, A1, X2D)
-        {
-          name: "Düse",
-          kind: "grid",
-          grid: H2_HOTEND,
-          region: "nozzle",
-          cx: 0,
-          cy: 0,
-          sx: 0,
-          sy: 0,
-          zBottom: 0,
-          zTop: H2_HOTEND.zTop,
-          severity: "warn",
-        },
-        {
-          name: "Heizblock mit Socke",
-          kind: "grid",
-          grid: H2_HOTEND,
-          region: "block",
-          cx: 0,
-          cy: 0,
-          sx: 0,
-          sy: 0,
-          zBottom: 0,
-          zTop: H2_HOTEND.zTop,
-          severity: "crit",
-        },
-      ]
-    : [
-        {
-          name: "Düsenspitze",
-          kind: "cyl",
-          cx: 0,
-          cy: 0,
-          sx: he.tipR,
-          sy: he.tipR,
-          zBottom: 0,
-          zTop: 0.05,
-          severity: "warn",
-        },
-        {
-          name: "Düse",
-          kind: "cone",
-          cx: 0,
-          cy: 0,
-          sx: he.coneR,
-          sy: he.coneR,
-          r0: he.tipR,
-          zBottom: 0,
-          zTop: nozzleHeight,
-          severity: "warn",
-        },
-        {
-          name: "Heizblock mit Socke",
-          kind: he.sock.kind,
-          cx: 0,
-          cy: 0,
-          sx: he.sock.sx,
-          sy: he.sock.sy,
-          zBottom: nozzleHeight,
-          zTop: nozzleHeight + he.sock.h,
-          severity: "crit",
-        },
-      ];
+  const grid = profile.id === "x1c" ? X1_HOTEND : H2_HOTEND;
+  const parts: HeadPart[] = [
+    // Unterseite von Düse und Socke als Raster: H2D, A1, X2D aus Fabians STEP-Modell, X1C siehe X1_SPEC
+    {
+      name: "Düse",
+      kind: "grid",
+      grid,
+      region: "nozzle",
+      cx: 0,
+      cy: 0,
+      sx: 0,
+      sy: 0,
+      zBottom: 0,
+      zTop: grid.zTop,
+      severity: "warn",
+    },
+    {
+      name: "Heizblock mit Socke",
+      kind: "grid",
+      grid,
+      region: "block",
+      cx: 0,
+      cy: 0,
+      sx: 0,
+      sy: 0,
+      zBottom: 0,
+      zTop: grid.zTop,
+      severity: "crit",
+    },
+  ];
   parts.push({
     name: "Druckkopf",
     kind: "box",
@@ -292,8 +267,9 @@ export function partBottomAt(p: HeadPart, dx: number, dy: number): number {
   if (p.kind === "grid" && p.grid) {
     const g = p.grid;
     const r = Math.hypot(x, y);
-    if (p.region === "nozzle" && r > NOZZLE_REGION_R) return Infinity;
-    if (p.region === "block" && r <= NOZZLE_REGION_R) return Infinity;
+    const nr = nozzleRegionR(g);
+    if (p.region === "nozzle" && r > nr) return Infinity;
+    if (p.region === "block" && r <= nr) return Infinity;
     const i = Math.round((x - g.x0) / g.cell),
       j = Math.round((y - g.y0) / g.cell);
     if (i < 0 || j < 0 || i >= g.nx || j >= g.ny) return Infinity;

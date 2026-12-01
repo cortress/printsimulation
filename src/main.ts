@@ -726,7 +726,7 @@ function renderHeadPanel() {
     )
     .join('');
   $('#head').innerHTML = `
-    <p class="note">Maße relativ zur Düsenspitze in mm. Gantry-Abstand und Düsenhöhe stammen aus der Datei (<code>extruder_clearance_*</code>, <code>nozzle_height</code>), ${h.parts.some((p) => p.kind === 'grid') ? 'Düse und Heizblock mit Socke sind aus deinem STEP-Modell vermessen (Unterseite im 0,25-mm-Raster, Feld „Unterkante“ verschiebt sie nur in der Höhe). Der Kopfkörper ist ⚠️ geschätzt.' : 'Heizblock und Kopfkörper sind ⚠️ geschätzt. Für die Forschung am besten nachmessen und eintragen.'}</p>
+    <p class="note">Maße relativ zur Düsenspitze in mm. Gantry-Abstand und Düsenhöhe stammen aus der Datei (<code>extruder_clearance_*</code>, <code>nozzle_height</code>), ${profile.id === 'x1c' ? 'Die Düse ist aus einem STEP-Modell abgemessen (Printables 533213, CC BY-ND). Die Socke und der Kopfkörper sind ⚠️ nach Fotos geschätzt. Das Feld „Unterkante“ verschiebt das Raster nur in der Höhe.' : 'Düse und Heizblock mit Socke sind aus deinem STEP-Modell vermessen (Unterseite im 0,25-mm-Raster, Feld „Unterkante“ verschiebt sie nur in der Höhe). Der Kopfkörper ist ⚠️ geschätzt.'}</p>
     <div class="head-grid">
       <span class="h">Teil</span><span class="h">Unterk.</span><span class="h">X / r</span><span class="h">Y</span><span class="h">hinten</span>
       ${rows}

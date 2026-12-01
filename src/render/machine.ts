@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import type { PrinterProfile } from "../profiles/types";
 import {
-  NOZZLE_REGION_R,
+  nozzleRegionR,
   partsForNozzle,
   type BottomGrid,
   type HeadModel,
@@ -142,14 +142,13 @@ function gridGeometry(
   colors?: [THREE.Color, THREE.Color],
 ): THREE.BufferGeometry {
   const { nx, ny, cell, x0, y0, zTop, data } = g;
+  const nozzleR = nozzleRegionR(g);
   const inRegion = (i: number, j: number) => {
     const v = data[j * nx + i];
     if (v < 0) return false;
     if (!region) return true;
     const r = Math.hypot(x0 + i * cell, y0 + j * cell);
-    return region === "nozzle"
-      ? r <= NOZZLE_REGION_R + cell
-      : r > NOZZLE_REGION_R - cell;
+    return region === "nozzle" ? r <= nozzleR + cell : r > nozzleR - cell;
   };
   const quad = (i: number, j: number) =>
     i >= 0 &&
@@ -167,7 +166,7 @@ function gridGeometry(
       y = y0 + j * cell;
     pos.push(x, y, z);
     if (colors) {
-      const c = Math.hypot(x, y) <= NOZZLE_REGION_R ? colors[0] : colors[1];
+      const c = Math.hypot(x, y) <= nozzleR ? colors[0] : colors[1];
       col.push(c.r, c.g, c.b);
     }
   };
@@ -258,8 +257,8 @@ function loadStl(name: string): Promise<THREE.BufferGeometry | null> {
 
 /** Düse und Heizblock mit Socke (H2D, A1, X2D), aus Fabians STEP-Modell, Spitze im Ursprung */
 let hotendPromise: Promise<THREE.BufferGeometry | null> | null = null;
-function loadHotend(): Promise<THREE.BufferGeometry | null> {
-  hotendPromise ??= loadStl("hotend-h2.stl").then((src) => {
+function loadHotend(name: string): Promise<THREE.BufferGeometry | null> {
+  hotendPromise ??= loadStl(name).then((src) => {
     if (!src) return null;
     const g = src.index ? src.toNonIndexed() : src.clone();
     g.computeVertexNormals();
@@ -277,7 +276,7 @@ function loadHotend(): Promise<THREE.BufferGeometry | null> {
         y += pos.getY(t + k) / 3;
         z += pos.getZ(t + k) / 3;
       }
-      const c = Math.hypot(x, y) <= NOZZLE_REGION_R && z < 2.6 ? brass : sock;
+      const c = Math.hypot(x, y) <= 1.6 && z < 2.6 ? brass : sock;
       for (let k = 0; k < 3; k++) c.toArray(col, (t + k) * 3);
     }
     g.setAttribute("color", new THREE.BufferAttribute(col, 3));
@@ -540,14 +539,15 @@ export class Machine {
         m.castShadow = true;
         n.add(m);
         // Volles Modell nachladen; bis dahin bleibt das Raster sichtbar
-        void loadHotend().then((g) => {
-          if (!g) return;
-          const full = new THREE.Mesh(g, mat.measured);
-          full.castShadow = true;
-          n.remove(m);
-          m.geometry.dispose();
-          n.add(full);
-        });
+        if (heater.grid.model)
+          void loadHotend(heater.grid.model).then((g) => {
+            if (!g) return;
+            const full = new THREE.Mesh(g, mat.measured);
+            full.castShadow = true;
+            n.remove(m);
+            m.geometry.dispose();
+            n.add(full);
+          });
         this.nozzles.push(n);
         t.add(n);
         continue;
