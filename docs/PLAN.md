@@ -172,6 +172,18 @@ Ausgewertet: X1C (`PCK2`, Bambu Studio 01.10, 12 MB G-Code, 472 k Zeilen), H2D (
 - **AMS:** Fabian nutzt das AMS nicht für Farbwechsel, sondern nur zum automatischen Nachfüllen desselben Filaments. Das Nachfüllen macht die Firmware und steht nicht im G-Code. AMS-Farbwechsel rücken deshalb in der Priorität nach hinten; in den Dateien gibt es nur das erste Laden zu Druckbeginn (`M620 S0A … T0 … M621 S0A`).
 - Dateigrößen bis 48 MB und 1,9 Mio. Zeilen bestätigen: Streaming-Parser im Web Worker ist nötig.
 
+### 2.8 Elegoo OrangeStorm Giga (2026-12-02)
+Quellen: Elegoo-Datenblatt (us.elegoo.com/products/orangestorm-giga) und das OrcaSlicer-Profil `resources/profiles/Elegoo/machine/EOSGIGA/` (AGPL-3.0).
+- Druckbereich laut Slicer 810 × 805 × 1010 mm (offiziell 800 × 800 × 1000), vier Heizzonen je 410 × 410 mm.
+- 300 mm/s, 5000 mm/s², Klipper (`gcode_flavor = klipper`), 0,6-mm-Düse ab Werk (0,4/0,8/1,0 optional), Direct Drive.
+- `nozzle_height` 4,76, `extruder_clearance_height_to_rod` 65, `extruder_clearance_radius` 65.
+- Kinematik: Bett steht still, Kopf fährt X/Y, Portal fährt in Z (`kinematics: 'gantry'`).
+- G-Code aus OrcaSlicer/ElegooSlicer: `;LAYER_CHANGE`, `;Z:`, `;HEIGHT:`, `;TYPE:`, `;WIDTH:`, Konfiguration am Dateiende, `SET_VELOCITY_LIMIT ACCEL=` statt M204, `M140 Tn` für die Bettzonen. Der Parser versteht beides.
+- Bettkontur aus OrcaSlicer (`public/models/elegoo-orangestorm-giga-bed.stl`). Gestell, Hotend (0,6er Düse, Socke) und Kopf ⚠️ geschätzt, es gibt kein frei lizenziertes Modell.
+- Höhenkarte im 0,5-mm-Raster (sonst ca. 90 MB bei 810 × 805 mm).
+- Demo `public/examples/schale-giga.gcode` ist synthetisch, noch keine echte Giga-Datei geprüft.
+
+
 ---
 
 ## 3. Architektur (umgesetzt)
@@ -259,7 +271,8 @@ Kollisionsprüfung mit Kopfmodell (siehe oben), Ereignisliste mit Sprung zur Ste
 - Echte Maße des Druckkopfs je Drucker nachmessen und als Standard eintragen.
 - Detailliertere Kopfmodelle (heute vereinfachte Körper plus freies Hotend-Modell).
 - Video-Export, Volumenfluss-Warnung je Filament.
-- Elegoo Gigas als eigenes Profil.
+- ~~Elegoo Gigas als eigenes Profil.~~ ✅ 2026-12-02: Elegoo OrangeStorm Giga (siehe 2.8).
+- Giga: echte Datei aus OrcaSlicer/ElegooSlicer prüfen, Hotend und Kopf nachmessen, mehrere Druckköpfe (parallel_printheads) simulieren.
 
 ---
 
@@ -272,7 +285,7 @@ printsimulation/
 ├─ src/
 │  ├─ gcode/       (parser, types)
 │  ├─ loader/      (config, threemf)
-│  ├─ profiles/    (A1, X1C, H2D, X2D)
+│  ├─ profiles/    (A1, X1C, H2D, X2D, Elegoo Giga)
 │  ├─ sim/         (planner, headModel, collision, Tests)
 │  ├─ render/      (machine, beads, colors)
 │  ├─ worker/      (simWorker, protocol)
@@ -295,7 +308,7 @@ Entschieden (2026-11-30):
 
 Offen:
 1. Soll die Anbindung an den Filamentbestand von Anfang an mitgedacht werden?
-2. Elegoo Gigas gleich im MVP oder später?
+2. ~~Elegoo Gigas gleich im MVP oder später?~~ Erledigt: Giga-Profil mit 0,6-mm-Düse (Fabian, 2026-12-02).
 
 ## 7. Risiken
 - **Modell-Lizenzen:** realistische Druckermodelle sind oft nicht frei nutzbar; öffentliche Pages-Seite → nur Modelle mit passender Lizenz.

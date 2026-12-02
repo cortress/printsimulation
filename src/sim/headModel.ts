@@ -46,8 +46,9 @@ export const X1_SPEC = {
   sockTop: 17,
   chamfer: 2,
 };
-function makeX1Grid(): BottomGrid {
-  const s = X1_SPEC;
+/** Raster aus Kegel-Düse und rechteckiger Socke mit Fase (X1C, Giga) */
+export type HotendSpec = typeof X1_SPEC;
+function makeSpecGrid(s: HotendSpec): BottomGrid {
   const cell = 0.25;
   const hx = s.sockW / 2,
     hy = s.sockD / 2;
@@ -74,7 +75,26 @@ function makeX1Grid(): BottomGrid {
   const nozzleR = s.tipR + s.sockBottom / slope + cell;
   return { cell, x0, y0, nx, ny, zTop: s.sockTop, data, nozzleR };
 }
-export const X1_HOTEND = makeX1Grid();
+export const X1_HOTEND = makeSpecGrid(X1_SPEC);
+
+/**
+ * Elegoo OrangeStorm Giga, 0,6-mm-Messingdüse (Stand 2026-12-02).
+ * ⚠️ Alles geschätzt nach Produktfotos, es gibt kein frei lizenziertes Modell des Giga-Hotends.
+ * Fest: nozzle_height 4,76 mm aus dem OrcaSlicer-Profil (Abstand Spitze bis Heizblock).
+ * Geschätzt: flache Spitze Ø 1,2 mm (0,6er Düse), Kegel bis r 3,5 auf 3 mm, Socke ca. 22 × 18 mm,
+ * Unterkante 3,5 mm über der Spitze (Socke liegt etwas unter dem Block), Oberkante ca. 16 mm.
+ */
+export const GIGA_SPEC: HotendSpec = {
+  tipR: 0.6,
+  coneR: 3.5,
+  coneH: 3,
+  sockW: 22,
+  sockD: 18,
+  sockBottom: 3.5,
+  sockTop: 16,
+  chamfer: 2,
+};
+export const GIGA_HOTEND = makeSpecGrid(GIGA_SPEC);
 
 /**
  * Kollisionskörper des Druckkopfs relativ zur aktiven Düsenspitze (mm).
@@ -135,6 +155,7 @@ const BODY: Record<
   x1c: { w: 56, d: 54, cy: 6, above: 6 },
   h2d: { w: 96, d: 62, cy: 6, above: 7 },
   x2d: { w: 74, d: 56, cy: 6, above: 7 },
+  giga: { w: 80, d: 64, cy: 8, above: 7 },
 };
 
 /**
@@ -148,16 +169,21 @@ export function headModelFor(
   const nozzleHeight = num(
     config,
     "nozzle_height",
-    profile.id === "a1" ? 4.76 : 4.2,
+    profile.id === "a1" || profile.id === "giga" ? 4.76 : 4.2,
   );
   const rodHeight = num(
     config,
     "extruder_clearance_height_to_rod",
-    profile.id === "a1" ? 25 : 34,
+    profile.id === "a1" ? 25 : profile.id === "giga" ? 65 : 34,
   );
   const rodDist = num(config, "extruder_clearance_dist_to_rod", 33);
   const body = BODY[profile.id];
-  const grid = profile.id === "x1c" ? X1_HOTEND : H2_HOTEND;
+  const grid =
+    profile.id === "x1c"
+      ? X1_HOTEND
+      : profile.id === "giga"
+        ? GIGA_HOTEND
+        : H2_HOTEND;
   const parts: HeadPart[] = [
     // Unterseite von Düse und Socke als Raster: H2D, A1, X2D aus Fabians STEP-Modell, X1C siehe X1_SPEC
     {
@@ -201,7 +227,8 @@ export function headModelFor(
   const model: HeadModel = {
     parts,
     gantry: { dy: rodDist, halfWidth: 10, zBottom: rodHeight },
-    cellSize: 0.25,
+    // Giga: 810 × 805 mm Bett, 0,5-mm-Raster hält die Höhenkarte bei ca. 20 MB (0,6er Düse)
+    cellSize: profile.id === "giga" ? 0.5 : 0.25,
     plowTolerance: 0.2,
     clearanceTolerance: 0.05,
     ownPathWindow: 4,

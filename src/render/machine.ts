@@ -295,6 +295,8 @@ export class Machine {
   readonly bedCarrier = new THREE.Group();
   readonly toolhead = new THREE.Group();
   readonly gantry = new THREE.Group();
+  /** Giga: Rahmen mit den Y-Schienen, fährt in Z mit dem Portal */
+  readonly zStage = new THREE.Group();
   readonly frame = new THREE.Group();
   readonly enclosure = new THREE.Group();
   readonly envelope = new THREE.Group();
@@ -314,6 +316,7 @@ export class Machine {
       this.enclosure,
       this.bedCarrier,
       this.gantry,
+      this.zStage,
       this.toolhead,
     );
     this.toolhead.add(this.envelope);
@@ -327,7 +330,48 @@ export class Machine {
   private buildFrame() {
     const { x: X, y: Y, z: Z } = this.profile.buildVolume;
     const f = this.frame;
-    if (this.profile.kinematics === "bedslinger") {
+    if (this.profile.kinematics === "gantry") {
+      // Elegoo Giga (schematisch, ⚠️ Maße geschätzt): offenes Alu-Gestell, Bett steht fest,
+      // vier Eckpfosten; ein Rahmen mit den Y-Schienen fährt in Z, darauf das X-Portal in Y.
+      const x0 = -110,
+        x1 = X + 110,
+        y0 = -90,
+        y1 = Y + 90;
+      const zMin = -90,
+        zMax = Z + this.head.gantry.zBottom + 160;
+      const H = zMax - zMin;
+      const cz = (zMin + zMax) / 2;
+      for (const [px, py] of [
+        [x0, y0],
+        [x1, y0],
+        [x0, y1],
+        [x1, y1],
+      ]) {
+        f.add(box(40, 40, H, mat.frame, px, py, cz));
+        // Z-Spindel neben jedem Pfosten
+        f.add(cylZ(5, H - 40, mat.rail, px + (px < 0 ? 34 : -34), py, cz));
+      }
+      for (const pz of [zMin, zMax]) {
+        f.add(box(x1 - x0 + 40, 40, 40, mat.frame, (x0 + x1) / 2, y0, pz));
+        f.add(box(x1 - x0 + 40, 40, 40, mat.frame, (x0 + x1) / 2, y1, pz));
+        f.add(box(40, y1 - y0, 40, mat.frame, x0, (y0 + y1) / 2, pz));
+        f.add(box(40, y1 - y0, 40, mat.frame, x1, (y0 + y1) / 2, pz));
+      }
+      // Bettträger quer unter dem Bett
+      for (const py of [Y * 0.25, Y * 0.75])
+        f.add(box(x1 - x0, 40, 40, mat.frame, (x0 + x1) / 2, py, zMin));
+      // Z-Rahmen mit den beiden Y-Schienen (fährt in Z)
+      const zs = this.zStage;
+      const rz = this.head.gantry.zBottom + 10;
+      for (const px of [x0 + 34, x1 - 34]) {
+        zs.add(box(40, y1 - y0 - 40, 30, mat.frame, px, (y0 + y1) / 2, rz));
+        zs.add(box(16, y1 - y0 - 60, 6, mat.rail, px, (y0 + y1) / 2, rz + 18));
+      }
+      for (const py of [y0, y1])
+        zs.add(box(x1 - x0 - 40, 30, 30, mat.frame, (x0 + x1) / 2, py, rz));
+      // Bildschirm vorne rechts
+      f.add(box(120, 10, 80, mat.head, x1 - 60, y0 - 25, zMin + 120));
+    } else if (this.profile.kinematics === "bedslinger") {
       // A1: Grundplatte, Y-Schiene, zwei Z-Säulen und Querträger oben
       const baseZ = -38;
       f.add(box(X + 140, Y + 200, 30, mat.frameLight, X / 2, this.y0, baseZ));
@@ -440,11 +484,22 @@ export class Machine {
         }),
       ),
     );
-    // Offizielle Bambu-Bettkontur (AGPL, aus Bambu Studio)
-    const stl =
-      this.profile.id === "h2d" ? "bbl-3dp-H2D.stl" : "bbl-3dp-X1.stl";
+    if (this.profile.id === "giga") {
+      // Vier getrennt beheizte Zonen (je ca. 410 × 410 mm) als Fugen auf der Platte
+      c.add(box(2, Y + 4, 0.2, mat.bed, X / 2, Y / 2, 0.05));
+      c.add(box(X + 2, 2, 0.2, mat.bed, X / 2, Y / 2, 0.05));
+    }
+    // Offizielle Bettkontur: Bambu aus Bambu Studio, Elegoo aus OrcaSlicer (beide AGPL-3.0)
+    const giga = this.profile.id === "giga";
+    const stl = giga
+      ? "elegoo-orangestorm-giga-bed.stl"
+      : this.profile.id === "h2d"
+        ? "bbl-3dp-H2D.stl"
+        : "bbl-3dp-X1.stl";
     loadStl(stl).then((geo) => {
       if (!geo) return;
+      // OrcaSlicer legt die Bettkontur mittig um den Ursprung
+      if (giga) geo.translate(X / 2, Y / 2, 0);
       const m = new THREE.Mesh(
         geo,
         new THREE.MeshStandardMaterial({
@@ -467,7 +522,12 @@ export class Machine {
     // X-Achse: zwei Stangen/Schiene auf Höhe `zBottom` über der Düse, `dy` hinter der Düse
     g.add(rodX(len, 5, mat.rod, X / 2, dy - 4, zBottom + 6));
     g.add(rodX(len, 5, mat.rod, X / 2, dy + 6, zBottom + 18));
-    if (this.profile.kinematics === "corexy") {
+    if (this.profile.kinematics === "gantry") {
+      // X-Träger des Portals mit Schlitten auf den Y-Schienen
+      g.add(box(X + 220, 40, 60, mat.frame, X / 2, dy + 8, zBottom + 30));
+      g.add(box(50, 80, 40, mat.frame, -76, dy, zBottom + 30));
+      g.add(box(50, 80, 40, mat.frame, X + 76, dy, zBottom + 30));
+    } else if (this.profile.kinematics === "corexy") {
       // Y-Schlitten links und rechts
       g.add(box(30, 40, 30, mat.frame, -50, dy, zBottom + 12));
       g.add(box(30, 40, 30, mat.frame, X + 50, dy, zBottom + 12));
@@ -672,7 +732,13 @@ export class Machine {
     const lift = this.head.dual?.lift ?? 0;
     // Kopfgruppe bezieht sich auf die linke Düse; bei aktiver rechter Düse verschiebt sich alles
     const ox = active === 1 ? -spacing : 0;
-    if (this.profile.kinematics === "bedslinger") {
+    if (this.profile.kinematics === "gantry") {
+      // Bett fest, Kopf fährt X/Y, Portal und Y-Schienen fahren in Z
+      this.bedCarrier.position.set(0, 0, 0);
+      this.toolhead.position.set(x + ox, y, z);
+      this.gantry.position.set(0, y, z);
+      this.zStage.position.set(0, 0, z);
+    } else if (this.profile.kinematics === "bedslinger") {
       this.bedCarrier.position.set(0, this.y0 - y, 0);
       this.toolhead.position.set(x + ox, this.y0, z);
       this.gantry.position.set(0, this.y0, z);

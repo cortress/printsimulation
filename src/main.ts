@@ -621,7 +621,10 @@ function renderOverview() {
   if (!sim) return;
   const d = sim;
   const ours = d.plan.totalTime - d.plan.startTime;
-  const diff = d.header.modelTime ? ((ours - d.header.modelTime) / d.header.modelTime) * 100 : NaN;
+  // Bambu Studio nennt die reine Druckzeit, OrcaSlicer (Giga) nur die Gesamtzeit
+  const slicerTime = d.header.modelTime ?? d.header.totalTime;
+  const simTime = d.header.modelTime ? ours : d.plan.totalTime;
+  const diff = slicerTime ? ((simTime - slicerTime) / slicerTime) * 100 : NaN;
   const ev = d.collisions.events;
   const crit = ev.filter((e) => e.severity === 'crit').length;
   const unknown = Object.entries(d.unknown)
@@ -639,12 +642,12 @@ function renderOverview() {
     <h3>${escapeHtml(d.name)}</h3>
     <dl class="kv">
       <dt>Drucker</dt><dd>${escapeHtml(d.printerModel)}</dd>
-      <dt>Slicer</dt><dd>Bambu Studio ${escapeHtml(d.header.slicerVersion ?? '?')}</dd>
+      <dt>Slicer</dt><dd>${escapeHtml(d.header.slicerVersion ?? '?')}</dd>
       <dt>Schichten</dt><dd>${d.layers.length}</dd>
       <dt>Zeilen / Bewegungen</dt><dd>${d.lineCount.toLocaleString('de')} / ${d.moves.count.toLocaleString('de')}</dd>
       <dt>Gesamtzeit (Simulation)</dt><dd>${fmtTime(d.plan.totalTime)}</dd>
       <dt>Druckzeit (Simulation)</dt><dd>${fmtTime(ours)}</dd>
-      <dt>Druckzeit (Bambu Studio)</dt><dd>${d.header.modelTime ? fmtTime(d.header.modelTime) : '–'}</dd>
+      <dt>${d.header.modelTime ? 'Druckzeit' : 'Gesamtzeit'} (Slicer)</dt><dd>${slicerTime ? fmtTime(slicerTime) : '–'}</dd>
       <dt>Abweichung</dt><dd>${Number.isFinite(diff) ? `${diff > 0 ? '+' : ''}${diff.toFixed(1)} %` : '–'}</dd>
       <dt>Extrusionsweg</dt><dd>${(d.stats.extrudeLength / 1000).toFixed(1)} m</dd>
       <dt>Fahrweg</dt><dd>${(d.stats.travelLength / 1000).toFixed(1)} m</dd>
@@ -726,7 +729,7 @@ function renderHeadPanel() {
     )
     .join('');
   $('#head').innerHTML = `
-    <p class="note">Maße relativ zur Düsenspitze in mm. Gantry-Abstand und Düsenhöhe stammen aus der Datei (<code>extruder_clearance_*</code>, <code>nozzle_height</code>), ${profile.id === 'x1c' ? 'Die Düse ist aus einem STEP-Modell abgemessen (Printables 533213, CC BY-ND). Die Socke und der Kopfkörper sind ⚠️ nach Fotos geschätzt. Das Feld „Unterkante“ verschiebt das Raster nur in der Höhe.' : 'Düse und Heizblock mit Socke sind aus deinem STEP-Modell vermessen (Unterseite im 0,25-mm-Raster, Feld „Unterkante“ verschiebt sie nur in der Höhe). Der Kopfkörper ist ⚠️ geschätzt.'}</p>
+    <p class="note">Maße relativ zur Düsenspitze in mm. Gantry-Abstand und Düsenhöhe stammen aus der Datei (<code>extruder_clearance_*</code>, <code>nozzle_height</code>), ${profile.id === 'giga' ? 'Für den Giga gibt es kein frei lizenziertes Hotend-Modell: 0,6-mm-Düse, Socke und Kopfkörper sind ⚠️ nach Fotos geschätzt, nur die Düsenhöhe 4,76 mm stammt aus dem OrcaSlicer-Profil. Bitte nachmessen. Das Feld „Unterkante“ verschiebt das Raster nur in der Höhe.' : profile.id === 'x1c' ? 'Die Düse ist aus einem STEP-Modell abgemessen (Printables 533213, CC BY-ND). Die Socke und der Kopfkörper sind ⚠️ nach Fotos geschätzt. Das Feld „Unterkante“ verschiebt das Raster nur in der Höhe.' : 'Düse und Heizblock mit Socke sind aus deinem STEP-Modell vermessen (Unterseite im 0,25-mm-Raster, Feld „Unterkante“ verschiebt sie nur in der Höhe). Der Kopfkörper ist ⚠️ geschätzt.'}</p>
     <div class="head-grid">
       <span class="h">Teil</span><span class="h">Unterk.</span><span class="h">X / r</span><span class="h">Y</span><span class="h">hinten</span>
       ${rows}
@@ -779,7 +782,8 @@ function setCamera(kind: string) {
   const cx = X / 2,
     cz = -Y / 2;
   let pos: THREE.Vector3, target: THREE.Vector3;
-  const bedslinger = profile.kinematics === 'bedslinger';
+  // A1 und Giga: Bett bleibt unten, der Kopf fährt nach oben
+  const bedslinger = profile.kinematics !== 'corexy';
   const midH = bedslinger ? Z * 0.3 : -Z * 0.15;
   if (kind === 'front') {
     pos = new THREE.Vector3(cx, midH + Z * 0.35, cz + Y * 1.55);

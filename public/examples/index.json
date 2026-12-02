@@ -14,5 +14,9 @@
   {
     "file": "zwei-duesen-h2d.gcode",
     "title": "Zwei Düsen mit Wechsel (H2D)"
+  },
+  {
+    "file": "schale-giga.gcode",
+    "title": "Große Schale, 0,6-mm-Düse (Elegoo Giga)"
   }
 ]

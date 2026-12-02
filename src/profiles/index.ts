@@ -2,7 +2,8 @@ import type { PrinterProfile } from './types';
 
 /**
  * Druckerprofile. Werte mit `verified: true` stammen aus echten
- * Bambu-Studio-Dateien (siehe docs/PLAN.md, Abschnitt 2.7).
+ * Bambu-Studio-Dateien (siehe docs/PLAN.md, Abschnitt 2.7). Elegoo-Dateien kommen aus
+ * OrcaSlicer bzw. ElegooSlicer (Klipper-G-Code ohne Bambu-Befehle).
  */
 export const PROFILES: PrinterProfile[] = [
   {
@@ -66,6 +67,27 @@ export const PROFILES: PrinterProfile[] = [
     excludeAreas: [],
     verified: true,
     notes: 'Aus ML_2590 Dichtung.gcode.3mf (Bambu Studio 02.07).',
+  },
+  {
+    id: 'giga',
+    vendor: 'Elegoo',
+    name: 'Elegoo OrangeStorm Giga',
+    printerModel: 'Elegoo OrangeStorm Giga',
+    modelId: 'Elegoo-OS-Giga',
+    kinematics: 'gantry',
+    open: true,
+    // Druckbereich laut OrcaSlicer-Profil (printable_area 810×805, printable_height 1010);
+    // Elegoo nennt offiziell 800 × 800 × 1000 mm.
+    buildVolume: { x: 810, y: 805, z: 1010 },
+    nozzles: [{ name: 'Düse', area: [0, 0, 810, 805], maxHeight: 1010, feed: 'direct', diameter: 0.6 }],
+    maxSpeed: 300,
+    maxAccel: 5000,
+    excludeAreas: [],
+    verified: false,
+    notes:
+      'Werte aus dem OrcaSlicer-Profil „Elegoo OrangeStorm Giga 0.6 nozzle“ (AGPL-3.0) und dem Elegoo-Datenblatt: ' +
+      '300 mm/s, 5000 mm/s², 0,6-mm-Düse ab Werk, Klipper, vier Heizbett-Zonen (je 410 × 410 mm), Bett steht still. ' +
+      'Noch keine echte Giga-Datei geprüft. Mehrere Druckköpfe (parallel_printheads) werden nicht simuliert.',
   },
 ];
 
